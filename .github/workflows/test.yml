@@ -1,0 +1,34 @@
+name: Test
+on: [push, pull_request]
+permissions: {contents: read}
+jobs:
+  game:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      matrix: {part: [rules, looks, realm, fields, hills, ai]}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: 22}
+      - run: node test/test.mjs -q
+        env: {ONLY: "${{ matrix.part }}"}
+  strangers:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      matrix: {part: [1/4, 2/4, 3/4, 4/4]}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: 22}
+      - run: node test/harm.mjs
+        env: {PART: "${{ matrix.part }}"}
+  base:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: 22}
+      - run: node test/base.mjs

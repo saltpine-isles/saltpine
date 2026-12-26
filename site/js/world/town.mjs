@@ -1,7 +1,7 @@
 // The world as a place to stand in, for the walk (walk.mjs): which model each building is, how high the land
 // lies, and what a person can stand on or bumps into. No drawing here, and nothing that needs a browser.
 // Lengths are in tiles, heights too; a model's own heights are in pixels, PX to a tile.
-import {W,H,N,xy,at,side,size,footprint,derive,buildings,grove,treeAt,waterside} from './rules.mjs'
+import {W,H,N,homeNo,originOf,xy,at,side,size,footprint,derive,buildings,grove,treeAt,waterside} from './rules.mjs'
 import {table} from './turn.mjs'
 import {PX,hash} from './scale.mjs'
 
@@ -14,13 +14,13 @@ export const modelOf=(s,i,o=s.b[i])=>buildings[o.n].joins?o.n+'-'+joined(s,i,o):
 // its turn at that model's looks: its own, unless it keeps one from before the list grew (rules.mjs, pin)
 export const turnOf=(s,i,o=s.b[i])=>o.kept&&modelOf(s,i,o).replace(/-b$/,'')==o.kept[0]?o.kept[1]:o.v||0
 // which small thing of its own a house has (1 to 13, 0 for none): the same for good, and never its neighbours'
-export const moreOf=(s,i,o=s.b[i])=>o.n=='house'&&!o.trade?1+((i%W>>1)+(i/W>>1)*5+(s.isle[i]+1)*3)%13:0
+export const moreOf=(s,i,o=s.b[i])=>{if(o.n!='house'||o.trade)return 0;const [x,y]=xy(i),[X,Y]=originOf(s);return 1+((((x-X>>1)+(y-Y>>1)*5+(s.isle[i]+1)*3)%13)+13)%13} // counted from home
 const pierSide=(s,i,o)=>{const [w,h]=size(o.n,o.rot),far=!s||s.t[i]!='~';return w>h?far?0:2:far?1:3}
 export const sideOf=(s,i,o=s.b[i])=>o.n=='fishery'||o.n=='pearler'?pierSide(s,i,o):buildings[o.n].joins?0:(o.rot||0)%4
 // What the buildings by the sea put out on the water (rules.mjs, waterside): the tile → {a, id, v, side}. A world the
 // camera turned (turn.mjs) has them where the real one does, so that turning never moves one to another shore.
 export const LANDING={fishery:'dock',pearler:'dock',shipyard:'launch',glassworks:'landing'}
-export const landing=(s,a,o=s.b[a])=>{const id=LANDING[o.n],p=id&&waterside(s,+a,o);return p?{a:+a,id,v:Math.floor(hash(+a,19)*2),side:p.side,i:p.i}:null}
+export const landing=(s,a,o=s.b[a])=>{const id=LANDING[o.n],p=id&&waterside(s,+a,o);return p?{a:+a,id,v:Math.floor(hash(homeNo(+a),19)*2),side:p.side,i:p.i}:null}
 const shores=new WeakMap()
 export function landings(s){
  const D=derive(s);let M=shores.get(D);if(M)return M
@@ -60,6 +60,7 @@ const noise=(x,y)=>{const i=Math.floor(x),j=Math.floor(y),u=smooth(0,1,x-i),v=sm
 // flat meadows, beaches that slope into the sea, rivers in their beds, and mountains the higher the wider
 // rock: which tiles are mountain; at(i, j): the height at a point of the grid
 export function lie(s){
+ const [X0,Y0]=originOf(s.src||s) // mountains keep their shape when the board shifts
  const {occ}=derive(s),wet=g=>g=='~'||g=='?'
  const land=(x,y)=>x<0||y<0||x>=W||y>=H||wet(s.t[y*W+x])?0:1,bed=(x,y)=>{if(x<0||y<0||x>=W||y>=H)return 0;const i=y*W+x;return s.t[i]=='='||wet(s.t[i])&&side(i).some(j=>s.t[j]=='=')?1:0}
  const rock=new Uint8Array(W*H);for(let i=0;i<W*H;i++)rock[i]=(s.t[i]=='^'||s.t[i]=='*')&&occ[i]<0&&!s.roads[i]?1:0
@@ -71,7 +72,7 @@ export function lie(s){
   for(let b=ty-1;b<=ty+1&&!L;b++)for(let a=tx-1;a<=tx+1;a++)if(land(a,b)){L=1;break}
   let h=-.3
   if(L){h=-.3+.3*smooth(.02,.25,blend(land,x,y));const R=blend(bed,x,y);if(R>.4)h-=.17*smooth(.42,.8,R)*(h+.3)/.3}
-  if(h>-.01&&tx<W&&ty<H&&(rock[ty*W+tx]||i%GRID==0&&tx&&rock[ty*W+tx-1]||j%GRID==0&&ty&&rock[(ty-1)*W+tx])){const d=inside(x,y);if(d>0)h+=1.15*Math.pow(d,1.12)*(.62+.45*noise(x*1.1,y*1.1)+.4*Math.abs(noise(x*2.3+9,y*2.3)-.5)+.12*hash(i,j,8))}
+  if(h>-.01&&tx<W&&ty<H&&(rock[ty*W+tx]||i%GRID==0&&tx&&rock[ty*W+tx-1]||j%GRID==0&&ty&&rock[(ty-1)*W+tx])){const d=inside(x,y);if(d>0)h+=1.15*Math.pow(d,1.12)*(.62+.45*noise((x-X0)*1.1,(y-Y0)*1.1)+.4*Math.abs(noise((x-X0)*2.3+9,(y-Y0)*2.3)-.5)+.12*hash(i-X0*GRID,j-Y0*GRID,8))}
   return h
  }
  return {rock,at}
@@ -112,8 +113,8 @@ export class Town{
  wood(i,grow){
   const s=this.s;if(s.t[i]!='T'||this.D.occ[i]>=0||s.roads[i])return []
   const young=s.young?.[i],k0=young==null?1:.3+.6*Math.min(1,(s.tick-young)/(grow||1));let l=young==null&&this.trees.get(i);if(l)return l
-  const [x,y]=xy(i),kind=treeAt(s,i),n=young==null?2+(hash(i,1)>.55):1;l=[]
-  for(let q=0;q<n;q++)l.push({x:x+(n<2?.5:.2+(q%2)*.52+hash(i,q,2)*.14),y:y+(n<2?.5:(q<2?.18+q*.5:.12+hash(i,5)*.2)+hash(i,q,4)*.16),k:k0*(q==2?.55:.82+hash(i,q,6)*.38),kind,seed:Math.floor(hash(i,q,7)*3)})
+  const [x,y]=xy(i),kind=treeAt(s,i),own=homeNo(i),n=young==null?2+(hash(own,1)>.55):1;l=[]
+  for(let q=0;q<n;q++)l.push({x:x+(n<2?.5:.2+(q%2)*.52+hash(own,q,2)*.14),y:y+(n<2?.5:(q<2?.18+q*.5:.12+hash(own,5)*.2)+hash(own,q,4)*.16),k:k0*(q==2?.55:.82+hash(own,q,6)*.38),kind,seed:Math.floor(hash(own,q,7)*3)})
   if(young==null)this.trees.set(i,l);return l
  }
  // every solid thing on the tiles round (x, y): [shape, x and y on its plot, how deep it has sunk]

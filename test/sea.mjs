@@ -38,4 +38,9 @@ bad({seen:{runs:[true,n*n]}});bad({t:{runs:['~',n*n]}});bad({ships:W0.ships.map(
 assert.ok(performance.now()-from<20e3,'turning files away took '+(performance.now()-from))
 // one that cannot be opened is set aside as it was
 const st=new Store();st.put('world',{...q.store.get('world'),t:{runs:['~',5]}});assert.ok(new Host(st,{log(){}}).s.isles.length>9);assert.deepEqual(st.get(st.names('autosave/set-aside')[0]).t,{runs:['~',5]});assert.equal(new Host(st,{log(){}}).ask({path:'worlds'}).status,200)
+{ // a house keeps the small thing it has of its own when the board shifts, and in the west of home there is one too
+ const {fresh,act,advance,shift,xy,W}=await import('../site/js/world/rules.mjs'),{moreOf}=await import('../site/js/world/town.mjs'),s=fresh(5,{max:4});act(s,{kind:'join',name:'Ann',village:true});for(let k=0;k<200;k++)advance(s)
+ const looks=()=>Object.keys(s.b).map(Number).sort((a,b)=>a-b).filter(i=>s.b[i].n=='house').map(i=>moreOf(s,i)),was=looks();assert.ok(was.length>2&&new Set(was).size>1);shift(s,3,1,1);assert.deepEqual(looks(),was);shift(s,4,2,0);assert.deepEqual(looks(),was)
+ for(let i=0;i<W*W;i+=997){const k=moreOf(s,i,{n:'house'});assert.ok(k>=1&&k<=13,xy(i)+': '+k)}
+}
 console.log('The sea grows')

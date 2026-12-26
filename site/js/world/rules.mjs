@@ -17,6 +17,9 @@ let OX=0,OY=0
 export const squareAt=([x,y])=>[Math.floor((x-OX)/CELL),Math.floor((y-OY)/CELL)]
 // where a square's first tile lies on the board: how far everything has moved since
 export const originOf=s=>[seaOf(s).x*CELL,seaOf(s).y*CELL]
+// a tile's number counted from home: the same whatever board it lies on, and on a board of one square its own. Whatever
+// is scattered or picked at random by tile goes by this, so that nothing changes its looks when the sea grows.
+export const homeNo=i=>{const x=i%W;return x-OX+((i-x)/W-OY)*CELL}
 export const seaOf=s=>s?.sea||{m:1,x:0,y:0,max:1,open:[[0,0]]}
 export const CYCLE=20,MINUTE=120 // ticks are 0.5 s, so a cycle is 10 s
 // the tiles that belong to each island, in order: one pass over the sea for all of them

@@ -8,7 +8,7 @@
 // All of it moves in the world's own tiles; objects() turns it to the side the camera looks from. Headings are the
 // four road directions: +x is down-right on screen, −x up-left, +y down-left, −y up-right.
 // How they look is up to each board: passers.mjs, flat.mjs, or the models of walk.mjs.
-import {xy,side,buildings,derive,trades,ROADS,gradeAt,haulage} from '../world/rules.mjs'
+import {homeNo,xy,side,buildings,derive,trades,ROADS,gradeAt,haulage} from '../world/rules.mjs'
 import {doorways} from '../world/town.mjs'
 import {spin,spinDir} from '../world/turn.mjs'
 
@@ -18,7 +18,7 @@ const OUT=60 // how many are out and about at a time, about, on all islands toge
 const rng=seed=>()=>{seed=(seed*1664525+1013904223)>>>0;return seed/4294967296}
 
 // a number from 0 to 999 that always belongs to the same thing
-const own=(a,m=0)=>Math.floor(rng(a*7919+m*104729+11)()*1e3)
+const own=(a,m=0)=>Math.floor(rng(homeNo(a)*7919+m*104729+11)()*1e3)
 const DOOR=.3 // how far from the middle of the house's tile its door is
 
 export class Life{
@@ -38,7 +38,7 @@ export class Life{
  this.walkers=homes.map(([a_,b])=>{
  const a=+a_,door=doors.get(a),hall=side(door).find(j=>D.occ[j]==a),next={kind:KINDS[b.tier]||KINDS[0],trade:b.trade||null,seed:b.who??own(a)%16}
  let w=old.get(a)
- if(!w){const R=rng(own(a,50)*7717+a);w={id:a,home:a,in:true,R,speed:.45+R()*.25,lane:(R()-.5)*.3,rest:0,go:0,early:own(a,3)/1e3<share,first:true}}
+ if(!w){const R=rng(own(a,50)*7717+homeNo(a));w={id:a,home:a,in:true,R,speed:.45+R()*.25,lane:(R()-.5)*.3,rest:0,go:0,early:own(a,3)/1e3<share,first:true}}
  Object.assign(w,{door,hall,next,share})
  // the road they were on is gone: they are home
  if(!w.in&&![w.from,w.to].every(i=>i===hall||s.roads[i]))w.in=true

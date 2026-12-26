@@ -1,7 +1,7 @@
 // The Flat board: the chart from straight above, in plain low-poly shapes. The same board as Facts (view.mjs, paint),
 // with a shape for every sign. Everything that stands still is drawn here into one picture that view.mjs keeps.
 // Lengths are in tiles; the light comes from the upper left, and nothing throws a shadow.
-import {gradeAt,W,H,xy,size,buildings} from '../world/rules.mjs'
+import {gradeAt,W,H,homeNo,originOf,xy,size,buildings} from '../world/rules.mjs'
 const rnd=k=>{const v=Math.sin(k*127.1+3.7)*43758.5453;return v-Math.floor(v)}
 const rgb=x=>[1,3,5].map(k=>parseInt(x.slice(k,k+2),16)),mixed=new Map()
 const lit=(x,f)=>{const key=x+Math.round(f*50);let v=mixed.get(key);if(!v)mixed.set(key,v='#'+rgb(x).map(a=>Math.max(0,Math.min(255,Math.round(a*Math.round(f*50)/50))).toString(16).padStart(2,'0')).join(''));return v}
@@ -161,13 +161,13 @@ export const cart=c=>{box(c,'#8a5a34',-5,-3.4,10,6.8);box(c,'#d9ab62',-3.6,-2.4,
 // All still things of the tiles in list. pos(x, y) the middle of a tile in pixels, q its width; env: {D, crop, herd, tree(i), depth(i), color(anchor), people(anchor), arms: road tile → tiles it leads into}
 export function board(c,s,list,pos,q,env){
  const {D,crop,herd}=env,at=(x,y)=>x<0||y<0||x>=W||y>=H?-1:y*W+x,g=(x,y)=>{const i=at(x,y);return i<0?'?':s.t[i]},sea=(x,y)=>g(x,y)=='~',rock=(x,y)=>'^*'.includes(g(x,y)),r=q/2,O=.35,small=q<9
- const tiles=list.filter(i=>s.t[i]!='?').map(i=>{const [x,y]=xy(i),[X,Y]=pos(x,y);return {i,x,y,X,Y,t:s.t[i]}})
+ const tiles=list.filter(i=>s.t[i]!='?').map(i=>{const [x,y]=xy(i),[X,Y]=pos(x,y);return {i,n:homeNo(s.from?s.from[i]:i),x,y,X,Y,t:s.t[i]}})
  const square=(col,{X,Y})=>box(c,col,X-r-O,Y-r-O,q+2*O,q+2*O)
  // water, under the land that meets it as well
  for(const e of tiles){
   const wet=e.t=='~',shore=!wet&&[[-1,-1],[0,-1],[1,-1],[-1,0],[1,0],[-1,1],[0,1],[1,1]].some(([a,b])=>sea(e.x+a,e.y+b));if(!wet&&!shore)continue
   const col=SEA[wet?env.depth(e.i):2];square(col,e)
-  if(wet&&!small){const f=.95+rnd(e.i)*.09,k=rnd(e.i*3.1)<.5;poly(c,lit(col,f),e.X-r,e.Y-r,e.X+r,e.Y+(k?-r:r),k?e.X-r:e.X-r,e.Y+r)}
+  if(wet&&!small){const f=.95+rnd(e.n)*.09,k=rnd(e.n*3.1)<.5;poly(c,lit(col,f),e.X-r,e.Y-r,e.X+r,e.Y+(k?-r:r),k?e.X-r:e.X-r,e.Y+r)}
  }
  // land: sand toward the sea, corners cut off where two shores meet
  const land=(e,col,inn,cut)=>{
@@ -178,7 +178,7 @@ export function board(c,s,list,pos,q,env){
  for(const e of tiles)if(e.t!='~'&&beach(e))land(e,SAND,0,.34)
  for(const e of tiles)if(e.t!='~'){
   const near=beach(e);land(e,GRASS,.17,.27)
-  if(!small&&!near){const k=rnd(e.i*3.1)<.5;poly(c,lit(GRASS,.95+rnd(e.i)*.1),e.X-r,e.Y-r,e.X+r,e.Y+(k?-r:r),e.X-r,e.Y+r)}
+  if(!small&&!near){const k=rnd(e.n*3.1)<.5;poly(c,lit(GRASS,.95+rnd(e.n)*.1),e.X-r,e.Y-r,e.X+r,e.Y+(k?-r:r),e.X-r,e.Y+r)}
  }
  // where the shore bends inward the beach goes round the corner
  for(const e of tiles)if(e.t!='~')for(const [a,b] of [[-1,-1],[1,-1],[1,1],[-1,1]])if(sea(e.x+a,e.y+b)&&!sea(e.x+a,e.y)&&!sea(e.x,e.y+b))poly(c,SAND,e.X+a*(r+O),e.Y+b*(r+O),e.X+a*(r-.17*q),e.Y+b*(r+O),e.X+a*(r-.17*q),e.Y+b*(r-.08*q),e.X+a*(r-.08*q),e.Y+b*(r-.17*q),e.X+a*(r+O),e.Y+b*(r-.17*q))
@@ -196,7 +196,7 @@ export function board(c,s,list,pos,q,env){
   else if(k in BEAST){
    square('#a9cf70',e);const own=herd.get(e.i),w=Math.max(1,q*.05)
    for(const [a,b] of [[-1,0],[1,0],[0,-1],[0,1]]){const j=at(e.x+a,e.y+b);if(herd.get(j)!==own&&D.occ[j]!==own)a?box(c,'#8b6a45',e.X+a*(r-w)-w/2,e.Y-r,w,q):box(c,'#8b6a45',e.X-r,e.Y+b*(r-w)-w/2,q,w)}
-   if(rnd(e.i*6.7)<.7&&!small){const x=e.X+(rnd(e.i)-.5)*q*.4,y=e.Y+(rnd(e.i*3)-.5)*q*.4;gem(c,BEAST[k],x,y,q*.16,6);gem(c,lit(BEAST[k],.7),x+q*.16,y,q*.07,5)}
+   if(rnd(e.n*6.7)<.7&&!small){const x=e.X+(rnd(e.n)-.5)*q*.4,y=e.Y+(rnd(e.n*3)-.5)*q*.4;gem(c,BEAST[k],x,y,q*.16,6);gem(c,lit(BEAST[k],.7),x+q*.16,y,q*.07,5)}
   }
  }
  const roads=(x,y)=>{const i=at(x,y);return i>=0&&(s.roads[i]||D.occ[i]>=0&&buildings[s.b[D.occ[i]].n].depot)}
@@ -214,20 +214,21 @@ export function board(c,s,list,pos,q,env){
   }
  }
  // rock, as real low hills: heights at the corners and the middle, each side as bright as it faces the light
- const deep=(X,Y)=>{let n=0;for(let b=-1;b<1;b++)for(let a=-1;a<1;a++)if(rock(X+a,Y+b))n++;return n<3?0:n<4?.12:.45+.65*rnd(X*7.3+Y*31.7)+(rock(X-2,Y)&&rock(X+1,Y)&&rock(X,Y-2)&&rock(X,Y+1)?.45:0)}
+ const [X0,Y0]=originOf(s),corner=(X,Y)=>{const [x,y]=xy(Math.min(...[at(X-1,Y-1),at(X,Y-1),at(X-1,Y),at(X,Y)].map(i=>s.from?s.from[i]:i)));return (x+1-X0)*7.3+(y+1-Y0)*31.7} // by the real corner, counted from home
+ const deep=(X,Y)=>{let n=0;for(let b=-1;b<1;b++)for(let a=-1;a<1;a++)if(rock(X+a,Y+b))n++;return n<3?0:n<4?.12:.45+.65*rnd(corner(X,Y))+(rock(X-2,Y)&&rock(X+1,Y)&&rock(X,Y-2)&&rock(X,Y+1)?.45:0)}
  for(const e of tiles)if((e.t=='^'||e.t=='*')&&!(D.occ[e.i]>=0&&buildings[s.b[D.occ[e.i]].n].size[0]>1)){
-  const C=[[0,0],[1,0],[1,1],[0,1]].map(([a,b])=>[a-.5,b-.5,deep(e.x+a,e.y+b)]),mid=[(rnd(e.i)-.5)*.3,(rnd(e.i*2.3)-.5)*.3,.34+.4*rnd(e.i*5.1)+C.reduce((t,p)=>t+p[2],0)/4]
+  const C=[[0,0],[1,0],[1,1],[0,1]].map(([a,b])=>[a-.5,b-.5,deep(e.x+a,e.y+b)]),mid=[(rnd(e.n)-.5)*.3,(rnd(e.n*2.3)-.5)*.3,.34+.4*rnd(e.n*5.1)+C.reduce((t,p)=>t+p[2],0)/4]
   const snow=mid[2]>1.5,base=snow?'#eef3f6':e.t=='*'?'#a58a7c':ROCK
   for(let k=0;k<4;k++){
    const a=C[k],b=C[(k+1)%4],u=a.map((v,j)=>v-mid[j]),v=b.map((v,j)=>v-mid[j]),n=[u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0]],l=Math.hypot(...n)||1,f=(n[0]*-.5+n[1]*-.62+n[2]*.6)/l,low=(a[2]+b[2])/2<.1
    const col=low&&e.t!='*'?mix(base,GRASS,.35):base;poly(c,lit(col,snow?.7+.36*Math.max(0,f):.62+.56*Math.max(0,f)),e.X+a[0]*(q+2*O),e.Y+a[1]*(q+2*O),e.X+b[0]*(q+2*O),e.Y+b[1]*(q+2*O),e.X+mid[0]*q,e.Y+mid[1]*q)
   }
-  if(e.t=='*'&&!small)for(let k=0;k<3;k++)gem(c,'#e8873a',e.X+(rnd(e.i+k*3)-.5)*q*.6,e.Y+(rnd(e.i*3+k)-.5)*q*.6,q*.08,5)
+  if(e.t=='*'&&!small)for(let k=0;k<3;k++)gem(c,'#e8873a',e.X+(rnd(e.n+k*3)-.5)*q*.6,e.Y+(rnd(e.n*3+k)-.5)*q*.6,q*.08,5)
  }
  for(const e of tiles)if(e.t=='T'&&D.occ[e.i]<0&&!s.roads[e.i]){
   const kind=env.tree(e.i),col=TREE[kind]||TREE.oak,young=s.young?.[e.i]!=null
-  if(small){gem(c,col,e.X,e.Y,q*(young?.25:.5),6,rnd(e.i));continue}
-  for(let k=0;k<(young?4:3);k++){const a=k*2.1+rnd(e.i)*6,d=(young?.28:.24)*q,m=(young?.1:.24+.1*rnd(e.i*1.7+k))*q;gem(c,lit(col,.92+.16*rnd(e.i+k*9)),e.X+Math.cos(a)*d,e.Y+Math.sin(a)*d,m,kind=='pine'||kind=='windpine'?6:7,rnd(e.i+k)*2,kind=='pine'?.42:.34)}
+  if(small){gem(c,col,e.X,e.Y,q*(young?.25:.5),6,rnd(e.n));continue}
+  for(let k=0;k<(young?4:3);k++){const a=k*2.1+rnd(e.n)*6,d=(young?.28:.24)*q,m=(young?.1:.24+.1*rnd(e.n*1.7+k))*q;gem(c,lit(col,.92+.16*rnd(e.n+k*9)),e.X+Math.cos(a)*d,e.Y+Math.sin(a)*d,m,kind=='pine'||kind=='windpine'?6:7,rnd(e.n+k)*2,kind=='pine'?.42:.34)}
  }
  if(env.shores)for(const e of tiles){const L=env.shores.get(e.i);if(L)shore(c,L,e.X-r,e.Y-r,q)}
  const seen=new Set();for(const e of tiles)if(D.occ[e.i]>=0)seen.add(D.occ[e.i])

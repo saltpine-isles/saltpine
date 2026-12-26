@@ -10,9 +10,10 @@ export function spin(q,x,y){for(let k=0;k<q;k++)[x,y]=[W-1-y,x];return [x,y]}
 export function unspin(q,x,y){for(let k=0;k<q;k++)[x,y]=[y,W-1-x];return [x,y]}
 export function spinDir(q,x,y){for(let k=0;k<q;k++)[x,y]=[-y,x];return [x,y]}
 export const unspinDir=(q,x,y)=>spinDir((4-q)%4,x,y)
-const tables=[]
+let tables=[],tabled=0 // for a board of this width
 // to[tile] is where a tile lands after q quarter turns, from[tile] where a turned tile came from
 export function table(q){
+ if(tabled!==W){tabled=W;tables=[]}
  if(!tables[q]){
  const to=new Int32Array(N),from=new Int32Array(N)
  for(let i=0;i<N;i++){const j=at(...spin(q,...xy(i)));to[i]=j;from[j]=i}

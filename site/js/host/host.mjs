@@ -5,10 +5,10 @@
 // ask({method, path, body}) → {status, type, body}: the paths are the switch at the end of this file.
 // A client is {say(event, text), from}: event is null for a snapshot or 'walk'; from tells people apart (counting tabs of
 // one browser once).
-import {buildings,act,newLook,derive,advance,migrate,fresh,usable,footprint,fit,N,VERSION} from '../world/rules.mjs'
-import {sow} from '../world/mapgen.mjs'
+import {buildings,act,newLook,derive,advance,migrate,fresh,usable,footprint,fit,lands,seaOf,spanOf,N,VERSION,LARGEST} from '../world/rules.mjs'
+import {sow,SEAS,CELL} from '../world/mapgen.mjs'
 import {Store} from './store.mjs'
-import {diff} from '../world/sync.mjs'
+import {diff,runs,unruns,pack as rolled,unpack as unrolled} from '../world/sync.mjs'
 import {shelf,Clash} from './shelf.mjs'
 import {pack,parts,unpack} from './share.mjs'
 import {build} from '../config.mjs'
@@ -19,6 +19,11 @@ const newId=()=>'w'+Date.now().toString(36)+Math.random().toString(36).slice(2,6
 const slug=n=>String(n||'').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'').slice(0,40)||'world'
 const named=w=>{w.id??=newId();w.name??='First archipelago';return w}
 const isSave=f=>typeof f=='string'&&/^(saves|autosave)\/[a-z0-9-]+$/.test(f)
+// A world that may grow is kept with its maps short; one that may not is written as ever, for any Saltpine to read. In the
+// store the short ones carry half a version more: a page from before them says that it is too old, and leaves them alone.
+const short=w=>w.sea?rolled(w):w,HALF=VERSION+.5
+const kept=w=>w.sea?{...rolled(w),v:HALF}:w,opened=w=>w?.sea&&(w.v===HALF||w.v===VERSION)?unrolled({...w,v:VERSION}):w
+const wide=w=>Math.max(...Object.values(spanOf(w)).map(([a,b])=>b-a+1)) // squares across that there are
 const json=(o,status=200)=>({status,type:'application/json',body:JSON.stringify(o)}),no=(m,status=400)=>({status,type:'text/plain',body:m})
 
 // --- a world from a file: it may come from anybody ------------------------------------------------------------------------
@@ -40,25 +45,38 @@ export function disarm(o,path='',deep=0){
 // the shape of a world: what the game takes for granted everywhere. Fields that may be missing may not be of another kind
 export function shapely(w){
  const is=(ok,v)=>{if(!ok(v))throw Error(NOT)},num=v=>typeof v=='number',whole=v=>Number.isInteger(v)&&v>=0,upto=n=>v=>whole(v)&&v<n,or=ok=>v=>v==null||ok(v),bool=v=>typeof v=='boolean'||v===1||v===0,text=v=>typeof v=='string',map=v=>!!v&&typeof v=='object'&&!Array.isArray(v),list=ok=>v=>Array.isArray(v)&&v.every(ok)
- const amounts=v=>map(v)&&Object.values(v).every(num),size=w.t?.length,tile=upto(size),books=ok=>v=>map(v)&&Object.values(v).every(x=>x==null||ok(x)||map(x)&&Object.values(x).every(ok)),who=v=>text(v)&&Object.hasOwn(w.co,v),tiles=(v,ok)=>map(v)&&Object.entries(v).every(([k,x])=>tile(+k)&&ok(x))
+ const amounts=v=>map(v)&&Object.values(v).every(num),size=w.t?.length,tile=v=>upto(size)(v)&&w.t[v]!='?',books=ok=>v=>map(v)&&Object.values(v).every(x=>x==null||ok(x)||map(x)&&Object.values(x).every(ok)),who=v=>text(v)&&Object.hasOwn(w.co,v),tiles=(v,ok)=>map(v)&&Object.entries(v).every(([k,x])=>tile(+k)&&ok(x))
  const all=(o,m)=>{is(map,o);for(const [k,ok] of Object.entries(m))if(!ok(o[k]))throw Error(NOT,{cause:k})}
- all(w,{v:num,tick:whole,ver:or(num),seed:or(num),sown:or(v=>map(v)&&text(v.word)&&/^[\p{L}\p{N}\p{Cs} -]{1,24}$/u.test(v.word)&&bool(v.four)&&num(v.gen)),home:or(tile),won:or(bool),co:map,b:map,roads:v=>tiles(v,x=>x===true||whole(x)),young:or(v=>tiles(v,num)),isle:list(v=>Number.isInteger(v)&&v>=-1&&v<w.isles.length),t:list(v=>text(v)&&v.length==1),seen:list(v=>typeof v=='boolean'||v==null),isles:Array.isArray,ships:Array.isArray,merchant:map,log:or(Array.isArray),pins:or(list(text)),brands:or(map),rivals:or(upto(4)),name:or(text)})
+ all(w,{v:num,tick:whole,ver:or(num),seed:or(num),sown:or(v=>map(v)&&text(v.word)&&/^[\p{L}\p{N}\p{Cs} -]{1,24}$/u.test(v.word)&&bool(v.four)&&num(v.gen)),home:or(tile),sea:or(map),won:or(bool),co:map,b:map,roads:v=>tiles(v,x=>x===true||whole(x)),young:or(v=>tiles(v,num)),isle:list(v=>Number.isInteger(v)&&v>=-1&&v<w.isles.length),t:list(v=>text(v)&&v.length==1),seen:list(v=>typeof v=='boolean'||v==null),isles:Array.isArray,ships:Array.isArray,merchant:map,log:or(Array.isArray),pins:or(list(text)),brands:or(map),rivals:or(upto(4)),name:or(text)})
  if(w.isle.length!=size||w.seen.length!=size)throw Error(NOT)
+ // where the sea has not been opened yet there is nothing, and nowhere else
+ const S=seaOf(w),m=S.m*CELL,there=new Set(S.open.map(([x,y])=>x+S.x+(y+S.y)*S.m));if(there.size!=S.open.length)throw Error(NOT)
+ for(let i=0;i<size;i++){const no=w.t[i]=='?';if(no===there.has(Math.floor(i%m/CELL)+Math.floor(i/m/CELL)*S.m)||no&&(w.isle[i]!=-1||w.seen[i]))throw Error(NOT)}
  for(const c of Object.values(w.co))all(c,{name:text,color:text,coin:num,level:upto(9),style:or(text),fin:or(books(num)),keep:or(num),help:or(num),guide:or(g=>map(g)&&upto(w.isles.length)(g.k)&&or(tile)(g.loose)&&Array.isArray(g.market)&&g.market.length==2&&tile(g.market[0])&&upto(4)(g.market[1])&&tile(g.at)&&whole(g.houses)&&whole(g.food)&&num(g.till))})
- for(const I of w.isles)all(I,{name:text,owner:or(who),stock:amounts,crops:or(list(text)),kind:or(text),of:or(upto(w.isles.length)),sell:or(amounts),buy:or(amounts),tag:or(map),mood:or(map),hist:or(books(list(num))),warn:or(amounts),held:or(bool)})
+ for(const I of w.isles)all(I,{name:text,owner:or(who),stock:amounts,crops:or(list(text)),kind:or(text),of:or(upto(w.isles.length)),sell:or(amounts),buy:or(amounts),tag:or(map),mood:or(map),hist:or(books(list(num))),warn:or(amounts),held:or(bool),far:or(whole)})
  for(const [i,o] of Object.entries(w.b)){is(tile,+i);all(o,{n:v=>Object.hasOwn(buildings,v),rot:or(upto(4)),since:or(num),pop:or(num),bad:or(num),tier:or(upto(3)),lv:or(upto(9)),v:or(whole),p:or(num),st:or(text),trade:or(text),look:or(text),off:or(bool),set:or(bool),who:or(num),fund:or(amounts),rise:or(bool),fell:or(f=>map(f)&&upto(3)(f.from)&&num(f.t)&&Array.isArray(f.why)&&f.why.every(text))})}
- for(const p of w.ships)all(p,{name:text,owner:v=>p.sold?v==null:who(v),sold:or(bool),hidden:or(bool),errand:or(e=>map(e)&&upto(w.isles.length)(e.k)&&tile(e.to)),at:tile,path:list(tile),cargo:amounts,st:or(text),goal:or(tile),cart:or(bool),boat:or(bool),run:or(num),route:or(r=>map(r)&&list(q=>map(q)&&upto(w.isles.length)(q.isle)&&or(amounts)(q.load)&&or(amounts)(q.unload)&&or(v=>v=='take'||v=='give')(q.all))(r.stops)),wait:or(num)})
+ for(const p of w.ships)all(p,{name:text,owner:v=>p.sold?v==null:who(v),sold:or(bool),hidden:or(bool),errand:or(e=>map(e)&&upto(w.isles.length)(e.k)&&tile(e.to)),at:tile,path:list(tile),cargo:amounts,st:or(text),goal:or(tile),across:or(list(tile)),want:or(v=>Array.isArray(v)&&v.length==2&&v.every(q=>Number.isInteger(q)&&Math.abs(q)<=2*LARGEST*CELL)),cart:or(bool),boat:or(bool),run:or(num),route:or(r=>map(r)&&list(q=>map(q)&&upto(w.isles.length)(q.isle)&&or(amounts)(q.load)&&or(amounts)(q.unload)&&or(v=>v=='take'||v=='give')(q.all))(r.stops)),wait:or(num)})
  all(w.merchant,{at:tile,path:or(list(tile)),cargo:or(amounts),wait:or(num),st:or(text),calls:or(Array.isArray),crates:or(list(q=>map(q)&&upto(w.isles.length)(q.k)&&who(q.c)&&amounts(q.box)))})
  for(const l of w.log||[])all(l,{t:num,m:text})
  return w
 }
-// Throws a message for the player.
-export function launder(text){
+// A few letters can stand for a great many tiles (runs, in sync.mjs): how many is known before they are written out
+function unroll(w,most){
+ if(w.sea===undefined)return
+ const m=w.sea?.m,n=(m*CELL)**2;if(w.v!==VERSION||!Number.isInteger(m)||m<1)throw Error(NOT)
+ if(m>most)throw Error('That world is larger than this Saltpine takes from files')
+ for(const k of ['t','isle','seen'])if(!Array.isArray(w[k])){
+  const l=w[k]?.runs;if(!Array.isArray(l)||l.length%2||!l.every((v,i)=>i%2||v===null||typeof v=='number'||typeof v=='boolean'||typeof v=='string'&&v.length==1))throw Error(NOT)
+  w[k]=unruns(w[k],n);if(w[k]?.length!==n)throw Error(NOT)
+ }
+}
+// Throws a message for the player. most: how many squares of sea across the world may have or grow to
+export function launder(text,most=LARGEST){
  if(typeof text!='string'||text.length>BIG)throw Error('That file is too large for a world')
  let w;try{w=JSON.parse(text)}catch{throw Error(NOT)}
- if(!w||Array.isArray(w)||typeof w!='object'||!usable(w))throw Error('That file is not a world this Saltpine can read')
- // larger seas are not offered yet, and would weigh on a small server
- if(w.side!==undefined)throw Error('That world is larger than this Saltpine takes from files')
+ if(!w||Array.isArray(w)||typeof w!='object')throw Error('That file is not a world this Saltpine can read')
+ unroll(w,most);if(!usable(w))throw Error('That file is not a world this Saltpine can read')
+ if(w.sea)w.sea.max=Math.min(w.sea.max,most)
  fit(w)
  for(const c of Object.values(w.co||{}))if(c&&typeof c=='object')for(const k of ['plan','lines','quest','no'])delete c[k] // what computer companies jot down: they think again
  w=disarm(w);try{shapely(w)}catch{throw Error(NOT)}
@@ -77,15 +95,15 @@ const away=()=>{throw Error('This Saltpine comes without the workshop and the wa
 const empty={n:0,slots:{},list:()=>[],get:()=>null,version:()=>null,act:away,clean:away},nobody={tell(){},enter(){},leave(){},take:away,play:away}
 
 export class Host{
- // kit: the art part, if this copy has one. bring: whether people may bring worlds from their own files; code: the version told to pages, which reload when it changes
- constructor(store,{bring=true,log=console.log,code=build,kit=null}={}){
-  this.store=store;this.bring=bring;this.code=code;this.kit=kit;this.clients=new Set();this.last=null;this.seq=0;this.sinceFull=0
-  const old=store.get('world')
+ // most: how many squares of sea across a world may grow to here. kit: the art part, if this copy has one. bring: whether people may bring worlds from their own files; code: the version told to pages, which reload when it changes
+ constructor(store,{bring=true,most=LARGEST,log=console.log,code=build,kit=null}={}){
+  this.store=store;this.most=most;this.bring=bring;this.code=code;this.kit=kit;this.clients=new Set();this.last=null;this.seq=0;this.sinceFull=0
+  const old=opened(store.get('world'))
   // an old copy of the game, left open in some tab, must not take a newer world for a broken one
   if(old?.v>VERSION)throw Error('This page is older than your saved world. Reload it, or try again in ten minutes')
   if(old&&old.v!==VERSION){store.put('autosave/version-'+(old.v||1)+'-'+Date.now(),old);log('Kept a copy of the version '+(old.v||1)+' world')}
   // a world that cannot be opened is set aside, so that the game still starts
-  if(old)try{const g=sow();this.s=named(migrate(old,g.seed,g));derive(this.s)}catch(e){log('Could not open the world: '+e.message);this.s=null;store.put('autosave/set-aside-'+Date.now(),old)}
+  if(old)try{if(!usable(old))throw Error('it is damaged');const g=sow();this.s=named(migrate(old,g.seed,g));derive(this.s)}catch(e){log('Could not open the world: '+e.message);this.s=null;store.put('autosave/set-aside-'+Date.now(),store.get('world'))}
   this.s??=this.begin({name:'First archipelago'})
   this.autoTick=this.s.tick // a restart alone is nothing new to save
   // what people make belongs to no world: loading or starting one leaves it alone
@@ -96,8 +114,9 @@ export class Host{
  // --- the clock: it stands still while nobody is watching ---------------------------------------------------------
  start(){this.stop();this.clocks=[setInterval(()=>this.step(),500),setInterval(()=>this.crowd.tell(),100),setInterval(()=>{if(this.s.tick!==this.autoTick){this.autosave();this.autoTick=this.s.tick}},3600e3)]}
  stop(){for(const t of this.clocks||[])clearInterval(t);this.clocks=null}
- step(){if(!this.clients.size)return;advance(this.s);if(this.s.tick%20===0)this.save();this.send()}
- save(){this.store.put('world',this.s)}
+ // the board does not shift under a game of the walk: the sea grows when it is over
+ step(){if(!this.clients.size)return;const g=this.crowd.games?.g;advance(this.s,{still:!!g&&g.phase!='over'});if(this.s.tick%20===0)this.save();this.send()}
+ save(){this.store.put('world',kept(this.s))}
 
  // --- who is watching ----------------------------------------------------------------------------------------------
  enter(client,walker=null){this.clients.add(client);this.send(true);if(isWalker(walker))this.crowd.enter(walker,client)}
@@ -116,13 +135,14 @@ export class Host{
    ships:s.ships.map(p=>seen[p.at]?{...p,path:p.owner in s.co&&s.co[p.owner].ai?[]:p.path}:{...p,hidden:true,at:s.home,path:[],cargo:{},goal:null,st:'Out of sight'}),
    ...(big=>big?{big,bigFree:s.isles.filter(I=>I.four&&!I.owner).length}:{})(s.isles.find(I=>I.four)?.four),
    merchant:seen[s.merchant.at]?{at:s.merchant.at,cargo:s.merchant.cargo||{},st:s.merchant.st}:null,
-   ...(s.brands?{brands:Object.fromEntries(Object.entries(s.brands).filter(([g])=>s.isle.some((v,i)=>v===+g.slice(6)&&seen[i])))}:{}),
+   ...(s.brands?{brands:Object.fromEntries(Object.entries(s.brands).filter(([g])=>lands(s)[+g.slice(6)]?.some(i=>seen[i])))}:{}),
    designs:this.homes.n,looks:this.homes.slots,people:this.persons.n,outfits:this.persons.slots,online:new Set([...this.clients].map(c=>c.from)).size})),t,isle}
  }
  send(full=false){
   const now=this.snapshot()
-  full||=!this.last||++this.sinceFull>=120
-  const msg=JSON.stringify(full?{seq:this.seq,full:{...now,t:now.t.join('')}}:{seq:this.seq,ops:diff(this.last,now)})
+  // when the board has shifted (rules.mjs, shift) every tile has another number: nothing to compare
+  full||=!this.last||++this.sinceFull>=120||this.last.t.length!==now.t.length||JSON.stringify(this.last.sea)!==JSON.stringify(now.sea)
+  const msg=JSON.stringify(full?{seq:this.seq,full:{...now,t:runs(now.t),isle:runs(now.isle)}}:{seq:this.seq,ops:diff(this.last,now)})
   if(full)this.sinceFull=0
   this.last=now;this.seq++
   for(const c of this.clients)c.say(null,msg)
@@ -131,42 +151,49 @@ export class Host{
  // --- worlds: the one being played, named saves and autosaves ------------------------------------------------------
  // An autosave is made every hour and before every load or new world, so no button loses one. A world carries an id
  // (browsers remember their company per world) and a name.
- begin({name,rivals,pace,folk,seed,four}={}){
-  const g=sow({seed,four}),s=fresh(g.seed,g);s.rivals=Number.isInteger(rivals)&&rivals>=0&&rivals<=3?rivals:1;if(!s.rivals)s.noai=true;if(pace===true)s.pace=true;if(folk===false)s.nofolk=true
+ begin({name,rivals,pace,folk,seed,four,max}={}){
+  const g=sow({seed,four,max:max<=this.most?max:1}),s=fresh(g.seed,g);s.rivals=Number.isInteger(rivals)&&rivals>=0&&rivals<=3?rivals:1;if(!s.rivals)s.noai=true;if(pace===true)s.pace=true;if(folk===false)s.nofolk=true
   s.id=newId();s.name=name||'Archipelago '+new Date().toISOString().slice(0,10);return s
  }
- autosave(why){this.store.put('autosave/'+slug(this.s.name)+'-'+new Date().toISOString().slice(0,16).replace(/[-:]/g,'').replace('T','-')+(why?'-'+why:''),this.s);this.prune()}
+ autosave(why){this.store.put('autosave/'+slug(this.s.name)+'-'+new Date().toISOString().slice(0,16).replace(/[-:]/g,'').replace('T','-')+(why?'-'+why:''),kept(this.s));this.prune()}
  prune(){const seen=new Set();this.list('autosave').forEach((w,n)=>{if(n>=KEEP&&seen.has(w.id))this.store.del(w.file);seen.add(w.id)})}
  summary(w,file,when){
-  return {file,...(w.sown?{sown:w.sown}:{}),id:w.id||'w0',name:w.name||'First archipelago',ok:!!usable(w),tick:w.tick||0,won:!!w.won,when,
+  const ok=!!usable(w);return {file,...(ok?{sea:{max:seaOf(w).max,wide:wide(w)}}:{}),...(w.sown?{sown:w.sown}:{}),id:w.id||'w0',name:w.name||'First archipelago',ok,tick:w.tick||0,won:!!w.won,when,
    companies:Object.values(w.co||{}).map(c=>({name:c.name,color:c.color})),pop:Object.values(w.b||{}).reduce((a,o)=>a+(o.pop||0),0)}
  }
- list(dir){return this.store.names(dir+'/').flatMap(f=>{const w=this.store.get(f);return w?[this.summary(w,f,this.store.when(f))]:[]}).sort((a,b)=>b.when-a.when)}
+ list(dir){return this.store.names(dir+'/').flatMap(f=>{const w=opened(this.store.get(f));return w?[this.summary(w,f,this.store.when(f))]:[]}).sort((a,b)=>b.when-a.when)}
  told(who,m){this.s.log=[{t:this.s.tick,m:(this.s.co[who]?.name||'Someone')+' '+m},...(this.s.log||[])].slice(0,30)}
  swap(w,why){this.autosave(why);this.s=w;this.autoTick=w.tick;this.save();this.last=null;this.send(true);return {id:w.id}}
  // one world operation; returns the reply, throws a message for the player
  world(c){
   const name=String(c.name||'').trim().slice(0,40),who=this.s.co[c.who]?.name||'Someone'
-  if(c.op=='save'){if(!name)throw Error('Name the save');const f='saves/'+slug(name);this.store.put(f,{...this.s,name});this.told(c.who,'saved a copy: '+name);this.send();return {file:f}}
+  if(c.op=='save'){if(!name)throw Error('Name the save');const f='saves/'+slug(name);this.store.put(f,kept({...this.s,name}));this.told(c.who,'saved a copy: '+name);this.send();return {file:f}}
   if(c.op=='rename'){if(!name)throw Error('Name the world');this.s.name=name;this.told(c.who,'renamed the world '+name);this.save();this.send();return {}}
   if(c.op=='delete'){if(!isSave(c.file)||!c.file.startsWith('saves/')||!this.store.has(c.file))throw Error('No such save');this.store.del(c.file);return {}}
   if(c.op=='new'){const w=this.begin({...c,name});w.log=[{t:0,m:who+' started a new world: '+w.name},...w.log];return this.swap(w,'before-new')}
+  // how far the world may grow: never less than it has
+  if(c.op=='sea'){
+   if(!SEAS.includes(c.max))throw Error('No such size')
+   if(c.max<wide(this.s))throw Error('The world is larger than that already')
+   if(c.max>Math.max(this.most,seaOf(this.s).max))throw Error('This Saltpine lets no world grow that large')
+   this.s.sea={...seaOf(this.s),max:c.max};this.told(c.who,c.max>1?'let the sea grow to '+c.max+' by '+c.max:'closed the sea');this.save();this.send(true);return {}
+  }
   if(c.op=='load'){
    if(!isSave(c.file)||!this.store.has(c.file))throw Error('No such save')
-   const w=this.store.get(c.file);if(!usable(w))throw Error('That save is from an older Saltpine and cannot be loaded')
+   const w=opened(this.store.get(c.file));if(!usable(w))throw Error('That save is from an older Saltpine and cannot be loaded')
    const n=named(migrate(w));n.log=[{t:n.tick,m:who+' loaded '+n.name},...(n.log||[])].slice(0,30);return this.swap(n,'before-load')
   }
   // a world from somebody's own file goes among the saves; loading it is the next step
   if(c.op=='bring'){
    if(!this.bring)throw Error('This server takes no worlds from files')
    if(typeof c.text!='string'||c.text.length>2*BIG)throw Error('That file is too large')
-   const o=parts(c.text),w=o.world&&launder(JSON.stringify(o.world)) // the world first: a file with a bad one leaves nothing behind
+   const o=parts(c.text),w=o.world&&launder(JSON.stringify(o.world),this.most) // the world first: a file with a bad one leaves nothing behind
    const homes=unpack(this.homes,o.designs),persons=unpack(this.persons,o.people),out={designs:homes.added,people:persons.added,lost:homes.lost+persons.lost}
    if(out.designs||out.people)this.send()
    if(!w){if(!o.designs.length&&!o.people.length)throw Error('There is nothing in that file');return out}
    if(!o.bare&&this.kit)for(const b of Object.values(w.b))if(b.look){const id=homes.to.get(b.look);if(id)b.look=id;else{delete b.look;delete b.set}}
    let f='saves/'+slug(w.name),n=1;while(this.store.has(f))f='saves/'+slug(w.name).slice(0,36)+'-'+ ++n
-   this.store.put(f,w);return {file:f,name:w.name,...out}
+   this.store.put(f,kept(w));return {file:f,name:w.name,...out}
   }
   throw Error('Unknown world operation')
  }
@@ -201,11 +228,11 @@ export class Host{
    if(path=='people')return json(this.persons.list())
    if(path=='looks')return json(this.homes.slots)
    if(path=='outfits')return json(this.persons.slots)
-   if(path=='worlds')return json({current:this.summary(this.s,null,Date.now()),saves:this.list('saves'),autosaves:this.list('autosave'),keep:KEEP,bring:this.bring})
-   if(path=='worlds/current')return json(this.s)
+   if(path=='worlds')return json({current:this.summary(this.s,null,Date.now()),saves:this.list('saves'),autosaves:this.list('autosave'),keep:KEEP,bring:this.bring,most:this.most})
+   if(path=='worlds/current')return json(short(this.s))
    // a world to take along, with what was made for it (share.mjs)
-   const take=path.match(/^files\/(names\/)?(.+)$/);if(take&&(take[2]=='current'||isSave(take[2])&&this.store.has(take[2])))return json(pack(take[2]=='current'?this.s:this.store.get(take[2]),this.homes,this.persons,{names:!!take[1]}))
-   const save=path.match(/^worlds\/(.+)$/)?.[1];if(isSave(save)&&this.store.has(save))return json(this.store.get(save))
+   const take=path.match(/^files\/(names\/)?(.+)$/);if(take&&(take[2]=='current'||isSave(take[2])&&this.store.has(take[2])))return json(pack(short(take[2]=='current'?this.s:opened(this.store.get(take[2]))),this.homes,this.persons,{names:!!take[1]}))
+   const save=path.match(/^worlds\/(.+)$/)?.[1];if(isSave(save)&&this.store.has(save))return json(short(opened(this.store.get(save))))
    const old=path.match(/^(designs|people)\/(h[a-z0-9]+)\/(\d{1,6})$/),o=old&&(old[1]=='people'?this.persons:this.homes).version(old[2],old[3]);if(o)return json(o)
    return no('Missing',404)
   }catch(e){return e instanceof Clash?json({error:e.message,now:e.now},409):no(e.message)}

@@ -39,12 +39,13 @@ The world runs in a worker beside the page. The first tab you open hosts it, oth
 
 Nothing in here may lean on the art part, and a test sees to it. An art part has two doors: `art/js/page.mjs`, loaded by the board, and `art/js/kit.mjs`, loaded by the host.
 
-Worlds live in the browser's own storage and are sent nowhere. **World → File** keeps a copy of one you care about.
+Worlds live in the browser's own storage and are sent nowhere. **World → File** keeps a copy of one you care about. A world begins small and grows where your ships sail, as far as you allow under **World**.
 
 ## Tests
 
 ```sh
 node test/base.mjs                                               # the engine alone, publishing, joining
+node test/sea.mjs                                                # a sea that grows: orders, messages, saves, files
 for n in 1 2 3 4; do PART=$n/4 node test/harm.mjs & done; wait   # world files that mean harm
 for p in rules looks realm fields hills ai; do ONLY=$p node test/test.mjs -q & done; wait
 ```

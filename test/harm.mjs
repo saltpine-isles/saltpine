@@ -4,15 +4,15 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import {disarm,launder,Host} from '../site/js/host/host.mjs'
 import {Store} from '../site/js/host/store.mjs'
-import {fresh,act,advance,canBuild} from '../site/js/world/rules.mjs'
+import {fresh,act,advance,canBuild,widen} from '../site/js/world/rules.mjs'
 // a world with a village and its guide, a second boat sold, ornaments, a kit on its way, and a present from the trader
 const own=()=>{
- const s=fresh(5,{word:'five',four:true}),me=act(s,{kind:'join',name:"O'Neil and Sons",village:true}),A=c=>act(s,{who:me,...c}),other=act(s,{kind:'join',name:'Neighbor'}),co=s.co[me],k=co.guide.k
+ const s=fresh(5,{word:'five',four:true,max:4}),me=act(s,{kind:'join',name:"O'Neil and Sons",village:true}),A=c=>act(s,{who:me,...c}),other=act(s,{kind:'join',name:'Neighbor'}),co=s.co[me],k=co.guide.k
  for(let n=0;n<600;n++)advance(s)
  for(const n of ["flowers","bench","hedge"])A({kind:"build",name:n,i:[...s.isle.keys()].find(i=>s.isle[i]==k&&!canBuild(s,me,n,i,0).err),rot:0})
  A({kind:'hold',isle:k,on:true});A({kind:'purse',n:50});co.help=.5;const house=Object.values(s.b).find(o=>o.n=='house');house.rise=true;house.fell={from:1,why:['cloth'],t:1}
  const boat=s.ships.find(p=>p.owner===me);s.ships.push({...structuredClone(boat),name:'Old boat',owner:null,sold:true,hidden:true,cargo:{},path:[],route:{stops:[],on:false,k:0},wait:0,st:'Sold'})
- boat.route={stops:[{isle:k,load:{},unload:{},all:'take'},{isle:k,load:{timber:5},unload:{}}],on:false,k:0};boat.errand={k,to:boat.at};s.merchant.crates=[{k,c:me,box:{timber:3}}]
+ boat.route={stops:[{isle:k,load:{},unload:{},all:'take'},{isle:k,load:{timber:5},unload:{}}],on:false,k:0};boat.errand={k,to:boat.at};s.merchant.crates=[{k,c:me,box:{timber:3}}];const scout=s.ships.find(p=>p.owner===other);scout.want=[80,-300];scout.across=[scout.at]
  return s}
 const w=JSON.parse(process.argv[2]?fs.readFileSync(process.argv[2],'utf8'):JSON.stringify(own())),fields=new Map()
 const walk=(o,p,sig)=>{if(o&&typeof o=='object')for(const k of Object.keys(o))walk(o[k],[...p,k],sig+'/'+(/^\d+$/.test(k)?'#':k));else if(!fields.has(sig))fields.set(sig,p)}
@@ -28,7 +28,7 @@ safe(disarm(w));assert.throws(()=>disarm({a:Infinity}));for(const k of ['constru
 const [n,m]=(process.env.PART||'1/4').split('/').map(Number),l=[...fields].filter((_,i)=>i%m==n-1);let refused=0,ran=0
 for(const [sig,p] of l)for(const v of ['word',null]){
  let c;try{c=launder(JSON.stringify(spoil([p],v)))}catch{refused++;continue}
- const h=new Host(new Store(),{log(){}});h.s=c;h.enter({from:'a',say(){}});try{for(let k=0;k<6;k++)h.step()}catch(e){assert.fail(sig+' = '+v+' was let in and broke the game: '+e.message)}ran++
+ const h=new Host(new Store(),{log(){}});h.s=c;h.enter({from:'a',say(){}});try{for(let k=0;k<6;k++)h.step();if(widen(h.s,-1,0))h.step()}catch(e){assert.fail(sig+' = '+v+' was let in and broke the game: '+e.message)}ran++
 }
 // a world kept from before that cannot be opened does not keep the game from starting
 // one from a newer version stops an old page, and stays as it was

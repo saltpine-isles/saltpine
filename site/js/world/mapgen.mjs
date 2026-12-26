@@ -1,7 +1,7 @@
 // The world generator: a seed gives an archipelago, always the same one. How many islands, their kinds, sizes, crops,
 // coasts, hills, groves and names all come out of it.
 // (the sea is square so that the camera can turn it: view.mjs)
-// How large it is belongs to the world (`side`, in tiles; none means CELL). W, H and N say how large the one at hand is,
+// How large it is belongs to the world (`sea`, in rules.mjs; none means one square of CELL tiles). W, H and N say how large the one at hand is,
 // everywhere: whoever turns to another world calls fit(s) in rules.mjs first, which calls span.
 export const CELL=160
 export let W=CELL,H=CELL
@@ -26,13 +26,14 @@ function atan2(y,x){
 const bell=rand=>{let v=-6;for(let k=0;k<12;k++)v+=rand();return v}
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v))
 
+export const SEAS=[1,2,4,8] // how far a world may grow, in squares across
 // What somebody asked for when starting a world: a seed (a number, or any words) and whether the big island of four
 // corners lies in its middle. Anything else, or nothing, gives a number out of the hat. word: the seed to pass on.
-export function sow({seed,four}={}){
+export function sow({seed,four,max}={}){
  const word=typeof seed=='string'||typeof seed=='number'?String(seed).normalize('NFC').toLowerCase().replace(/[^\p{L}\p{N} -]/gu,'').replace(/\s+/g,' ').trim().slice(0,24):''
  const w=word||String(Math.floor(Math.random()*1e6))
  let n=0;if(/^\d{1,9}$/.test(w))n=+w;else{n=2166136261;for(const c of w)n=Math.imul(n^c.codePointAt(0),16777619);n=(n>>>0)%2147483648}
- return {seed:n,word:w,four:four!==false}
+ return {seed:n,word:w,four:four!==false,...(SEAS.includes(max)&&max>1?{max}:{})}
 }
 
 // The kinds of islands. often: how often one is drawn; rx, ry: half its width and height in tiles when it is of the
@@ -82,6 +83,8 @@ function draw(rand,four,home=true,area=1){
 // people name their home in their own tongue, and the big island is called for its four corners.
 const whole=['Pinehaven','Thornbay','Larkholm','Ashmere','Rowanstead','Hazelwick','Elderby','Mossgrave','Quillhaven','Dovemantle','Wickerfield','Sorrelby','Tansy Hill','Gullrock','Puffin Knoll','Saltwick','Driftholm','Kittiwake','Netherstrand','Curlew Spit','Sunreach','Lantana','Calabash Isle','Goldensand','Stonewether','Highfell','Eaglestair','Windhollow','Barleyholm','Honeymead','Plentywell','Clovermarsh','Tillerby','Greengage','Emberkey','Kettlefire','Hearthstone Isle','Wrenfold','Owlshade','Antlerholt','Fernhollow','Tanglebriar','Nightjar Wood','Longmeadow','Midsummer Isle','Lanternhead','Tumbledown','Farthing Isle']
 const half=['Amber','Ash','Briar','Brook','Cove','Crag','Drift','Dune','Elder','Fell','Fern','Finch','Fox','Gull','Heron','Holm','Kelp','Lark','Marsh','Mere','Moss','Otter','Pearl','Pine','Reed','Salt','Sand','Stone','Thorn','Tide','Wick','Willow','Wind','Wren']
+// a large sea runs out of names: then these go before one
+const before=['Far','Little','Old','New','Great','Upper','Lower','Outer','High','Lone','Fair','Lost']
 const lists={
  'Four corners':['Fourwinds','Crossways','Compass Isle','Fourholm','Allgather','Quarterstone','Kindred Isle','Passmeet','Hearthmeet','Cornerstone Isle'],
  Lagoon:['Oromea','Ilowen Lagoon','Miravai','Talume','Osharee','Nerivel','Selune Water','Amaro Reach','Vellamie','Ysolane']
@@ -92,6 +95,7 @@ export function christened(rand,used,kind){
  if(lists[kind]&&k<200)name=of(lists[kind])
  else if(rand()<.5)name=of(whole)
  else{const a=of(half),b=of(half).toLowerCase();name=a.toLowerCase()==b||a.at(-1).toLowerCase()==b[0]?null:a+b}
+ if(name&&k>=260)name=of(before)+' '+name
  }
  used.add(name);return name
 }
@@ -127,24 +131,25 @@ function scatter(rand,list,fixed,sq){
 
 const sides=i=>[i%W?i-1:-1,i%W<W-1?i+1:-1,i-W,i+W<N?i+W:-1].filter(j=>j>=0)
 const each=(x,y,r,fn)=>{for(let v=Math.max(0,Math.floor(y-r));v<=Math.min(H-1,Math.ceil(y+r));v++)for(let u=Math.max(0,Math.floor(x-r));u<=Math.min(W-1,Math.ceil(x+r));u++)fn(v*W+u,hyp(u-x,v-y))}
-// four: with the big island of four corners in the middle of the home square. side: how large the sea is, in tiles. It is
-// laid out in squares, each drawn from a seed of its own made of the world's and its place, seen from the home square
-// (0, 0). So a square is the same in a small world and a large one, and none needs to know its neighbors: place keeps
-// islands off its edges. far: how many squares away from home an island lies.
-export function generate(seed,{four=true,side=CELL}={}){
- span(side)
- const t=Array(N).fill('~'),isle=Array(N).fill(-1),isles=[],used=new Set(),m=Math.max(1,Math.round(side/CELL)),c=Math.floor(side/m),o=(m-1)>>1,squares=[];let home=0
- for(let y=0;y<m;y++)for(let x=0;x<m;x++)squares.push([x-o,y-o])
- squares.sort((a,b)=>Math.max(...a.map(Math.abs))-Math.max(...b.map(Math.abs))||a[1]-b[1]||a[0]-b[0])
- for(const [x,y] of squares){
- const far=Math.max(Math.abs(x),Math.abs(y)),own=far?Math.imul(Math.imul(seed^0x51ED27,0x2545F491)^x*0x1F35B5+y*0x5BD1E9,0x27D4EB2F):seed,sq={x:(x+o)*c,y:(y+o)*c,c},rand=random(own),pen=random(own^0x2F6E2B1),k0=isles.length
+// The sea is laid out in squares of CELL tiles, each drawn from a seed of its own made of the world's and its place,
+// counted from the home square (0, 0). So a square is the same whenever it is found, and none needs to know its
+// neighbors: place keeps islands off its edges.
+// A new world is its home square. four: with the big island of four corners in the middle of it.
+export function generate(seed,{four=true}={}){
+ span(CELL)
+ const land={t:Array(N).fill('~'),isle:Array(N).fill(-1),isles:[]}
+ return {...land,home:square(land,seed,{four})}
+}
+// draws the square (x, y) into the world's lists, where (left, top) is its first tile, and returns where a trader would
+// rest there. far: how many squares away from home an island lies. Names already given are not given again.
+export function square({t,isle,isles},seed,{x=0,y=0,left=0,top=0,four=false}){
+ const far=Math.max(Math.abs(x),Math.abs(y)),own=far?Math.imul(Math.imul(seed^0x51ED27,0x2545F491)^x*0x1F35B5+y*0x5BD1E9,0x27D4EB2F):seed,c=CELL,sq={x:left,y:top,c},rand=random(own),pen=random(own^0x2F6E2B1),k0=isles.length
+ const used=new Set(isles.flatMap(I=>I.four?[I.name,I.four]:[I.name]))
  const mid=four&&!far?{x:sq.x+c/2+(rand()-.5)*6,y:sq.y+c/2+(rand()-.5)*6,rx:CORNERS.r+1,ry:CORNERS.r+1}:null
- const list=draw(rand,!!mid,!far,(c/CELL)*(c/CELL)),put=scatter(rand,list,mid?[mid]:[],sq),big=mid?cornered(mid,k0+list.length,t,isle,rand,pen,used):[]
+ const list=draw(rand,!!mid,!far),put=scatter(rand,list,mid?[mid]:[],sq),big=mid?cornered(mid,k0+list.length,t,isle,rand,pen,used):[]
  list.forEach((K,k)=>raise(K,k0+k,put[k],t,isle,rand))
  isles.push(...list.map(K=>({...island(K,pen,used),...(far?{far}:{})})),...big)
- if(!far)home=resting(t,sq)
- }
- return {t,isle,isles,home}
+ return resting(t,sq)
 }
 // new lands in the open water around an older, smaller world (rules.mjs, migrate): the island people's and others, as
 // many as fit. land: the world's t and isle, grown in place; returns the new islands.

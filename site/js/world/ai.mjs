@@ -11,7 +11,7 @@
 //        players' ships, make pearls nobody else can, and share their island with friends
 //        (rules.mjs: mood, mayShare).
 import {random} from './mapgen.mjs'
-import {N,W,xy,near,side,census,homes,buildings,goods,SHIP,hullOf,levels,footprint,derive,fieldRing,act,note,launch,route,docks,moorings,claims,unclaimed,dockedAt,offer,finance,flows,islands,shore,pierAt,either,foods,wares,mood,woodsAround,costOf,priceAt,tagOf,MINUTE} from './rules.mjs'
+import {lands,N,W,xy,near,side,census,homes,buildings,goods,SHIP,hullOf,levels,footprint,derive,fieldRing,act,note,launch,route,docks,moorings,claims,unclaimed,dockedAt,offer,finance,flows,islands,shore,pierAt,either,foods,wares,mood,woodsAround,costOf,priceAt,tagOf,MINUTE} from './rules.mjs'
 import {play,trading} from './brain.mjs'
 export const AI='ai',FOLK='folk'
 export const isAI=(s,c)=>!!s.co[c]?.ai
@@ -61,7 +61,7 @@ export function settle(s){
 }
 function found(s,id){
  const T=sides[id];if(!wanted(s,id)||s.co[id])return
- const land=s.isles.map(()=>0);for(const k of s.isle)if(k>=0)land[k]++
+ const land=lands(s).map(l=>l.length)
  const near_=new Set(s.ships.flatMap(p=>near(p.at,5).map(j=>s.isle[j]).filter(k=>k>=0))),fit=T.home(s)
  const free=s.isles.map((_,k)=>k).filter(k=>!s.isles[k].owner&&!s.isles[k].four&&!near_.has(k)&&land[k]>(T.shift?150:40)&&(fit(s.isles[k])||T.fallback&&!s.isles[k].folk))
  .sort((a,b)=>fit(s.isles[b])-fit(s.isles[a])||(s.isles[a].far||0)-(s.isles[b].far||0)||Math.min(land[b],SNUG)-Math.min(land[a],SNUG)||land[a]-land[b])
@@ -81,15 +81,14 @@ function found(s,id){
 // a few hall sites and with a little chance in every choice, and keeps the draft that fits most.
 export function survey(s,k,T){
  const taken=claims(s),halls=[]
- for(let i=0;i<N;i++){
- if(s.isle[i]!==k)continue
+ for(const i of lands(s)[k]){
  const f=footprint(i,'hall',0)
  if(!f||f.some(j=>s.isle[j]!==k||s.t[j]!='.'||derive(s).occ[j]>=0)||!f.some(j=>side(j).some(q=>s.t[q]=='~')))continue
  const ship=f.flatMap(j=>near(j,3)).find(j=>s.t[j]=='~'&&!taken.has(j)&&near(j,1).every(q=>s.t[q]=='~'));if(ship==null)continue
  const own=new Set(f);halls.push({i,ship,open:near(i+1+W,5).filter(j=>s.isle[j]===k&&'.T'.includes(s.t[j])&&!own.has(j)).length})
  }
  // the island people keep to one end, so that friends have room
- if(T.edge){const l=s.isle.flatMap((v,j)=>v===k?[xy(j)]:[]),mx=l.reduce((a,p)=>a+p[0],0)/l.length,my=l.reduce((a,p)=>a+p[1],0)/l.length;for(const h of halls)h.open+=Math.hypot(xy(h.i)[0]-mx,xy(h.i)[1]-my)*4}
+ if(T.edge){const l=lands(s)[k].map(xy),mx=l.reduce((a,p)=>a+p[0],0)/l.length,my=l.reduce((a,p)=>a+p[1],0)/l.length;for(const h of halls)h.open+=Math.hypot(xy(h.i)[0]-mx,xy(h.i)[1]-my)*4}
  halls.sort((a,b)=>b.open-a.open)
  const rand=random(((s.seed||7)+k*977)|0);let best=null
  // hall sites well apart, several drafts each
@@ -98,7 +97,7 @@ export function survey(s,k,T){
  return best
 }
 function draft(s,k,hall,rand,T){
- const at=xy(hall),land=s.isle.flatMap((v,j)=>v===k&&Math.hypot(xy(j)[0]-at[0]-1,xy(j)[1]-at[1]-1)<=T.reach?[j]:[]),used=new Set(footprint(hall,'hall',0)),roads=new Set(),wood=new Set(),plan=[],placed=[]
+ const at=xy(hall),land=lands(s)[k].filter(j=>Math.hypot(xy(j)[0]-at[0]-1,xy(j)[1]-at[1]-1)<=T.reach),used=new Set(footprint(hall,'hall',0)),roads=new Set(),wood=new Set(),plan=[],placed=[]
  const ground=j=>s.isle[j]===k&&'.T'.includes(s.t[j])&&!used.has(j)&&!roads.has(j)
  const centre=(i,n,r)=>{const f=footprint(i,n,r).map(xy);return [f.reduce((t,p)=>t+p[0],0)/f.length,f.reduce((t,p)=>t+p[1],0)/f.length]}
  const [hx,hy]=centre(hall,'hall',0),base=footprint(hall,'hall',0)
@@ -153,8 +152,8 @@ function draft(s,k,hall,rand,T){
 // short of timber: a tree no logger or pig needs comes down, two timber each, as a player would
 function fellOne(s,id,k){
  const kept=new Set((s.co[id].plan||[]).filter(q=>buildings[q.n].forest).flatMap(q=>footprint(q.i,q.n,q.rot).flatMap(j=>near(j,2))))
- const j=s.isle.findIndex((v,j)=>v===k&&s.t[j]=='T'&&!kept.has(j)&&derive(s).occ[j]<0&&s.young?.[j]==null)
- if(j<0)return false
+ const j=lands(s)[k].find(j=>s.t[j]=='T'&&!kept.has(j)&&derive(s).occ[j]<0&&s.young?.[j]==null)
+ if(j==null)return false
  try{act(s,{who:id,kind:'remove',i:j});return true}catch{return false}
 }
 // one step of building: the first thing in the plan that its level allows, once it can pay and the

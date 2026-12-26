@@ -3,8 +3,9 @@
 // A second section checks the multiplayer rules: ownership, trade between companies, the shared beacon.
 // Run: node test.mjs   (-q hides the build log). ONLY=fields, hills, realm, rules, looks or ai runs one part, so the
 // four can run side by side. All play one kept world (testworld.mjs); tools/soak.mjs plays drawn ones.
-import {compare,traderPays,charm,hullOf,waterside,heldBack,uses,needless,surplus,purse,KIT,kitPort,giveable,foot,haulage,output,standing,reckoned,efficiency,strained,gradeAt,ROADS,spirits,wares,brandOf,relish,cellar,cargoRoom,join,islands,advance,act,canBuild,derive,census,dockedAt,route,near,side,xy,W,H,N,buildings,footprint,MINUTE,finance,BEACON,size,tiers,levels,suggestOrders,rates,suggestRoutes,quality,claims,usable,fit,coastal,docks,migrate,average,pierAt,fieldsFor,TRADER,costOf,canUpgrade,planRoad,box,capOf,dishes,cheer,mood,goodwill,open as mayJoin,foods,GROW,goods,priceAt,traderAsks,settleIn,trail} from '../site/js/world/rules.mjs'
+import {compare,traderPays,charm,hullOf,waterside,heldBack,uses,needless,surplus,purse,KIT,kitPort,giveable,foot,haulage,output,standing,reckoned,efficiency,strained,gradeAt,ROADS,spirits,wares,brandOf,relish,cellar,cargoRoom,join,islands,advance,act,canBuild,derive,census,dockedAt,route,near,side,xy,W,H,N,buildings,footprint,MINUTE,finance,BEACON,size,tiers,levels,suggestOrders,rates,suggestRoutes,quality,claims,usable,fit,widen,shift,coastal,docks,migrate,average,pierAt,fieldsFor,TRADER,costOf,canUpgrade,planRoad,box,capOf,dishes,cheer,mood,goodwill,open as mayJoin,foods,GROW,goods,priceAt,traderAsks,settleIn,trail} from '../site/js/world/rules.mjs'
 import {fresh} from './testworld.mjs' // always the same chart; worlds that people start are drawn: `drawn`
+import {pack,unpack,unruns} from '../site/js/world/sync.mjs'
 import {fresh as drawn} from '../site/js/world/rules.mjs'
 import {sow,PRIMARY,VEIN,GEN} from '../site/js/world/mapgen.mjs'
 import * as Flat from '../site/js/board/flat.mjs'
@@ -920,13 +921,14 @@ console.log('Multiplayer rules ok')
 
 // --- every world its own archipelago ---------------------------------------------------
 {
+ const gap6=(i,j)=>Math.hypot(xy(i)[0]-xy(j)[0],xy(i)[1]-xy(j)[1])<6
  const seen=new Set(),sizes=new Set()
  for(let seed=1;seed<=16;seed++){
  const four=seed%2>0,w=drawn(seed*7919,{four}),names=w.isles.map(I=>I.name),own=w.isles.filter(I=>!I.four&&!I.folk)
  assert.equal(new Set(names).size,names.length,'a name twice in one world');seen.add(names.join());sizes.add(w.isles.length)
  assert.equal(w.isles.filter(I=>I.four).length,four?4:0);assert.equal(w.isles.filter(I=>I.folk).length,1);assert.ok(w.isles.filter(I=>I.start).length>=4&&own.length>=9)
  // open sea between any two islands, and room to start on
- for(let i=0;i<N;i++)if(w.isle[i]>=0&&side(i).some(j=>w.t[j]=='~')){const near_=near(i,5.9).find(j=>w.isle[j]>=0&&w.isle[j]!==w.isle[i]&&!(w.isles[w.isle[j]].four&&w.isles[w.isle[i]].four));assert.ok(near_==null,'seed '+seed+': '+names[w.isle[i]]+' and '+names[w.isle[near_]]+' nearly touch')}
+ for(let i=0;i<N;i++)if(w.isle[i]>=0&&side(i).some(j=>w.t[j]=='~')){const near_=near(i,6).find(j=>gap6(i,j)&&w.isle[j]>=0&&w.isle[j]!==w.isle[i]&&!(w.isles[w.isle[j]].four&&w.isles[w.isle[i]].four));assert.ok(near_==null,'seed '+seed+': '+names[w.isle[i]]+' and '+names[w.isle[near_]]+' nearly touch')}
  for(const crop of PRIMARY)assert.ok(own.filter(I=>I.crops.includes(crop)).length>=2,crop)
  const count=g=>w.isles.map((I,k)=>I.four||I.folk?0:w.t.filter((c,i)=>c==g&&w.isle[i]===k).length);assert.ok(count('*').filter(n=>n>=VEIN).length>=2,'iron');assert.ok(count('^').filter(n=>n).length>=2)
  }
@@ -941,20 +943,30 @@ console.log('Multiplayer rules ok')
  {const g=sow({seed:'korg'}),w=drawn(g.seed,g);assert.deepEqual(w.sown,{word:'korg',four:true,gen:GEN});assert.ok(!drawn(3).sown)}
  // whoever asks for a village gets one, wherever that is
  for(const seed of [1034035974,1749160222,680695658,11,12,13,14,15]){const w=drawn(seed);for(const name of ['Ann','Bob']){const id=act(w,{kind:'join',name,village:true}),n=Object.values(w.b).map(b=>b.n);assert.ok(w.co[id].guide,'no village on seed '+seed);const at=w.ships.find(p=>p.owner===id).at;assert.ok(w.seen[at]&&near(at,6).some(i=>w.isles[w.isle[i]]?.owner===id),'the boat lies elsewhere')}}
- // larger seas: today's map lies in the corner of them, tile for tile, and the rest keeps the same rules
+ // a sea that grows: a ship that sees the end of it opens the next square, always north puts the start in the south, and max is the end of it
  {
- const g=sow({seed:'korg'}),small=drawn(g.seed,g),big=drawn(g.seed,{...g,side:320}),names=big.isles.map(I=>I.name)
- assert.equal(big.side,320);assert.equal(N,320*320);assert.equal(small.side,undefined);assert.ok(big.isles.length>small.isles.length*3);assert.equal(new Set(names).size,names.length)
- for(let i=0;i<160*160;i++)assert.equal(big.t[i%160+(i/160|0)*320],small.t[i])
- for(let i=0;i<N;i++)if(big.isle[i]>=0&&side(i).some(j=>big.t[j]=='~'))assert.ok(!near(i,5.9).some(j=>big.isle[j]>=0&&big.isle[j]!==big.isle[i]&&!(big.isles[big.isle[j]].four&&big.isles[big.isle[i]].four)),'islands nearly touch')
- // a company starts near the middle of things, not far out; and worlds of two sizes run side by side
- const id=act(big,{kind:'join',name:'Ann',village:true}),at=big.ships.find(p=>p.owner===id).at;assert.ok(!big.isles.find(I=>I.owner===id)?.far)
- act(small,{kind:'join',name:'Bob'});assert.equal(N,160*160);advance(big);assert.equal(N,320*320);advance(small);assert.equal(N,160*160)
- // the way across is as short as looking everywhere would find
- fit(big);big.seen.fill(true);const goal=big.isle.lastIndexOf(big.isles.findIndex(I=>I.far)),to=new Set(near(goal,4).filter(j=>big.t[j]=='~')),path=route(big,at,to,true);assert.ok(path?.length&&to.has(path.at(-1)))
- for(const bad of [0,-160,1e6,160.5,'320',null,{}])assert.ok(!usable({...small,side:bad}),'side '+JSON.stringify(bad))
- assert.ok(usable(small)&&usable(big)&&!usable({...big,side:300}))
- fit(small)
+ const g=sow({seed:'korg',max:4}),big=drawn(g.seed,g),small=drawn(g.seed,sow({seed:'korg'}));assert.equal(small.sea,undefined);assert.deepEqual(big.t,small.t)
+ const id=act(big,{kind:'join',name:'Ann'}),n=big.ships.findIndex(p=>p.owner===id),p=big.ships[n]
+ const go=(x,y,l=[0])=>{const S=big.sea,at_=[x+S.x*160,y+S.y*160];act(big,{kind:'sail',who:id,ship:n,out:at_});for(let k=0;k<3000&&(p.path.length||p.want);k++)advance(big);fit(big);const [u,v]=xy(p.at);return [u-big.sea.x*160,v-big.sea.y*160]}
+ const hall=big.isles.map(I=>I.name)
+ assert.deepEqual(go(80,-900),[80,-480]);assert.equal(p.st,'At the edge of the world');assert.deepEqual([big.sea.m,big.sea.x,big.sea.y,big.sea.open.length],[4,0,3,4]);assert.equal(N,640*640)
+ // what was there is there still, tile for tile, and the new islands keep the old rules
+ for(let i=0;i<160*160;i++){const j=i%160+((i/160|0)+480)*640;assert.ok((big.t[j]=='~')===(small.t[i]=='~')&&(small.t[i]=='~'||big.isle[j]===small.isle[i]))}
+ assert.deepEqual(big.isles.slice(0,hall.length).map(I=>I.name),hall);assert.equal(new Set(big.isles.map(I=>I.name)).size,big.isles.length);assert.ok(big.isles.length>60)
+ for(let i=0;i<N;i++)if(big.isle[i]>=0&&side(i).some(j=>big.t[j]=='~'))assert.ok(!near(i,6).some(j=>gap6(i,j)&&big.isle[j]>=0&&big.isle[j]!==big.isle[i]&&!(big.isles[big.isle[j]].four&&big.isles[big.isle[i]].four)),'islands nearly touch')
+ assert.ok(big.t.every((c,i)=>c!='?'||!big.seen[i]&&big.isle[i]<0),'nothing is charted where there is nothing yet')
+ // a square is the same whoever finds it first, names aside
+ {const a=drawn(9,{max:4}),b=drawn(9,{max:4});widen(a,0,1);widen(a,1,0);widen(b,1,0);widen(b,0,1);assert.deepEqual([a.t,a.sea.m],[b.t,b.sea.m]);assert.ok(!widen(a,1,0)&&!widen(a,4,0)&&widen(a,-1,0)&&a.sea.x===1)}
+ // two sizes side by side; and a world written short reads back the same
+ act(small,{kind:'join',name:'Bob'});assert.equal(N,160*160);advance(big);assert.equal(N,640*640)
+ const file=JSON.stringify(pack(big));assert.deepEqual(unpack(JSON.parse(file)),JSON.parse(JSON.stringify(big)));assert.ok(file.length<4e5,'a save of '+file.length)
+ for(const bad of [null,{},{...big.sea,m:3},{...big.sea,x:-1},{...big.sea,max:99},{...big.sea,open:[]},{...big.sea,open:[[0,0],[5,5]]},{...big.sea,m:1e9}])assert.ok(!usable({...big,sea:bad}),JSON.stringify(bad))
+ assert.ok(usable(big)&&usable(small)&&!usable({...big,t:big.t.slice(1)}));assert.equal(unruns({runs:['~',1e12]}),null);assert.equal(unruns({runs:['~',-1]}),null)
+ }
+ // everything that keeps a tile's number moves with the board: a town played on a moved board and on its own stay the same
+ {
+ const A=drawn(5,sow({seed:5})),run=(s,n)=>{for(let k=0;k<n;k++)advance(s)};A.rivals=2;act(A,{kind:'join',name:'Ann',village:true});run(A,900)
+ const B=structuredClone(A);shift(B,3,1,1);B.sea.max=1;run(A,700);run(B,700);shift(A,3,1,1);A.sea.max=1;A.ver=B.ver;assert.deepEqual(JSON.parse(JSON.stringify(A)),JSON.parse(JSON.stringify(B)))
  }
  console.log('Worlds ok')
 }

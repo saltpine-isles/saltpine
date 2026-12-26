@@ -1,6 +1,6 @@
 // Saltpine rules: world, companies, construction, economy, population, ships and the trader.
 // Shared by the host, the pages and the tests. No drawing here.
-import {W,H,CELL,GEN,generate,discover,resting,span} from './mapgen.mjs'
+import {W,H,CELL,GEN,generate,square,discover,resting,span} from './mapgen.mjs'
 import {think,settle} from './ai.mjs'
 import {startVillage,villageSite} from './guide.mjs'
 export {W,H}
@@ -8,8 +8,24 @@ export const VERSION=4
 export let N=W*H
 // Turns to world s: from here on W, H and N are its own. Whoever holds several worlds calls this before asking anything
 // about one; act, advance and migrate do so themselves.
-export function fit(s){if(span(s?.side)){N=W*H;stands=new Int32Array(N).fill(-1)}return s}
+export function fit(s){const S=seaOf(s),moved=S.x*CELL!==OX||S.y*CELL!==OY;if(span(S.m*CELL)||moved){OX=S.x*CELL;OY=S.y*CELL;N=W*H;stands=new Int32Array(N).fill(-1)}return s}
+// The board is a square of m by m squares of sea (mapgen.mjs). open: those that exist, each [x, y] counted from the home
+// square; the rest is nothing yet ('?' in s.t). Home lies at column x, row y of the board, its first tile at (OX, OY).
+// max: how many squares across the world may ever be. A world without s.sea is its home square and stays so.
+let OX=0,OY=0
+// what is a place on the board, out: [x, y] on it or off it, in squares from home
+export const squareAt=([x,y])=>[Math.floor((x-OX)/CELL),Math.floor((y-OY)/CELL)]
+// where a square's first tile lies on the board: how far everything has moved since
+export const originOf=s=>[seaOf(s).x*CELL,seaOf(s).y*CELL]
+export const seaOf=s=>s?.sea||{m:1,x:0,y:0,max:1,open:[[0,0]]}
 export const CYCLE=20,MINUTE=120 // ticks are 0.5 s, so a cycle is 10 s
+// the tiles that belong to each island, in order: one pass over the sea for all of them
+const plots=new WeakMap()
+export function lands(s){
+ const had=plots.get(s);if(had&&had.isle===s.isle&&had.ver===s.ver&&had.l.length===s.isles.length)return had.l
+ const l=s.isles.map(()=>[]);for(let i=0;i<s.isle.length;i++)if(s.isle[i]>=0)l[s.isle[i]]?.push(i)
+ plots.set(s,{isle:s.isle,ver:s.ver,l});return l
+}
 export const xy=i=>[i%W,Math.floor(i/W)]
 export const at=(x,y)=>x<0||y<0||x>=W||y>=H?-1:y*W+x
 export function near(i,r=1){
@@ -27,7 +43,7 @@ const hash=(x,y)=>{let h=(x*374761393+y*668265263)|0;h=Math.imul(h^(h>>>13),1274
 let stands=new Int32Array(N).fill(-1)
 function stand(i){
  if(stands[i]>=0)return stands[i]
- const [x,y]=xy(i),cx=Math.floor(x/9),cy=Math.floor(y/9);let best=1e9
+ const [a,b]=xy(i),x=a-OX,y=b-OY,cx=Math.floor(x/9),cy=Math.floor(y/9);let best=1e9 // counted from home, so that woods stay what they are when the board shifts
  for(let v=cy-1;v<=cy+1;v++)for(let u=cx-1;u<=cx+1;u++){const d=Math.hypot((u+hash(u,v))*9-x,(v+hash(v+91,u+17))*9-y);if(d<best){best=d;stands[i]=Math.floor(hash(u+7,v+53)*840)}}
  return stands[i]
 }
@@ -272,8 +288,70 @@ function pin(s){
 // chart away, so it stays out of snapshots
 export function fresh(seed=1,o={}){
  fit(o);const {t,isle,isles,home}=o.map||generate(seed,o)
- return {v:VERSION,ver:0,...(W==CELL?{}:{side:W}),seed,...(o.word?{sown:{word:o.word,four:o.four!==false,gen:GEN}}:{}),home,t,isle,isles,b:{},roads:{},seen:Array(N).fill(false),co:{},ships:[],tick:0,won:false,
+ return {v:VERSION,ver:0,...(o.max>1?{sea:{...seaOf(),max:Math.min(LARGEST,o.max)}}:{}),seed,...(o.word?{sown:{word:o.word,four:o.four!==false,gen:GEN}}:{}),home,t,isle,isles,b:{},roads:{},seen:Array(N).fill(false),co:{},ships:[],tick:0,won:false,
  pins:Object.keys(GREW),merchant:{at:home,path:[],wait:0,cargo:{},calls:[],st:'At the mainland'},log:[{t:0,m:'The archipelago awaits'}]}
+}
+// --- a sea that grows -------------------------------------------------------------------------
+// The world begins as one square and grows the way people sail: a company's ship that sees the end of a square opens the
+// next one there. The board widens when it must, and home moves on it: whoever always sails north began in the south.
+export const LARGEST=8 // squares across, at most
+export const spanOf=s=>{const l=seaOf(s).open,f=k=>{const v=l.map(q=>q[k]);return [Math.min(...v),Math.max(...v)]};return {x:f(0),y:f(1)}}
+const isOpen=(s,x,y)=>seaOf(s).open.some(q=>q[0]===x&&q[1]===y)
+// may the square (x, y) ever be? Only while all there is still fits into max by max
+export const mayBe=(s,x,y)=>{const S=seaOf(s),b=spanOf(s);return Math.max(b.x[1],x)-Math.min(b.x[0],x)<S.max&&Math.max(b.y[1],y)-Math.min(b.y[0],y)<S.max}
+// Moves the world onto a board of m by m squares with home at (x, y). Every tile gets another number, so whatever
+// keeps one must be moved here: test.mjs plays a moved world beside one that was not, and compares.
+export function shift(s,m,x,y){
+ fit(s)
+ const S=seaOf(s),w=S.m*CELL,n=m*CELL,dx=(x-S.x)*CELL,dy=(y-S.y)*CELL
+ const to=i=>{if(i==null||i<0)return i;const u=i%w,a=u+dx,b=(i-u)/w+dy;return a<0||b<0||a>=n||b>=n?-1:b*n+a}
+ const grid=(a,none)=>{const out=Array(n*n).fill(none);for(let i=0;i<a.length;i++)if(a[i]!==none){const j=to(i);if(j>=0)out[j]=a[i]}return out}
+ const keys=o=>Object.fromEntries(Object.entries(o).map(([i,v])=>[to(+i),v]))
+ s.t=grid(s.t,'?');s.isle=grid(s.isle,-1);s.seen=grid(s.seen,false);s.home=to(s.home)
+ s.b=keys(s.b);s.roads=keys(s.roads);if(s.young)s.young=keys(s.young)
+ for(const p of [...s.ships,s.merchant]){p.at=to(p.at);if(p.path)p.path=p.path.map(to);if(p.goal!=null)p.goal=to(p.goal);if(p.across)p.across=p.across.map(to);if(p.errand)p.errand={...p.errand,to:to(p.errand.to)}}
+ for(const c of Object.values(s.co)){
+ for(const q of c.plan||[]){q.i=to(q.i);if(q.path)q.path=q.path.map(to);if(q.fields)q.fields=q.fields.map(to)}
+ if(c.guide){const g=c.guide;g.loose=to(g.loose);g.at=to(g.at);if(g.market)g.market=[to(g.market[0]),g.market[1]]}
+ }
+ s.sea={...S,m,x,y};s.ver++;fit(s)
+}
+// opens the square (x, y), counted from home; false when it is there already or lies beyond what this world may be
+export function widen(s,x,y){
+ if(isOpen(s,x,y)||!mayBe(s,x,y))return false
+ const S=seaOf(s),b=spanOf(s),x0=Math.min(b.x[0],x),x1=Math.max(b.x[1],x),y0=Math.min(b.y[0],y),y1=Math.max(b.y[1],y),m=Math.max(S.m,x1-x0+1,y1-y0+1)
+ // home stays where it is on the board unless the newest square would fall off it
+ const put=(now,lo,hi)=>Math.min(Math.max(now,-lo),m-1-hi),X=put(S.x,x0,x1),Y=put(S.y,y0,y1)
+ if(m!==S.m||X!==S.x||Y!==S.y)shift(s,m,X,Y);else fit(s)
+ const left=(X+x)*CELL,top=(Y+y)*CELL
+ for(let v=top;v<top+CELL;v++)for(let u=left;u<left+CELL;u++){const i=v*W+u;s.t[i]='~';s.isle[i]=-1;s.seen[i]=false}
+ square(s,s.seed||0,{x,y,left,top})
+ s.sea={...s.sea,open:[...s.sea.open,[x,y]]};s.ver++
+ return true
+}
+// the tile of what there is that lies nearest to a place, counted from home, that may be beyond it
+function toward(s,[x,y]){
+ let best=-1,bd=1/0
+ for(const [a,b] of seaOf(s).open){const u=Math.max(a*CELL,Math.min(a*CELL+CELL-1,x)),v=Math.max(b*CELL,Math.min(b*CELL+CELL-1,y)),d=Math.hypot(u-x,v-y);if(d<bd){bd=d;best=at(u+OX,v+OY)}}
+ return best
+}
+// ships that see the end of a square, and those sent beyond it (p.want: where to, counted from home)
+function horizon(s){
+ if(seaOf(s).max<2)return
+ let grown=false
+ for(const p of s.ships){
+ const co=s.co[p.owner];if(p.cart||p.sold||!co||co.ai||co.folk)continue
+ const [u,v]=xy(p.at),x=u-OX,y=v-OY,a=Math.floor(x/CELL),b=Math.floor(y/CELL),see=(q,k)=>q-k*CELL<=SHIP.sight?-1:k*CELL+CELL-1-q<=SHIP.sight?1:0,dx=see(x,a),dy=see(y,b)
+ for(const [e,f] of [[dx,0],[0,dy],[dx,dy]])if((e||f)&&widen(s,a+e,b+f))grown=true
+ }
+ for(const p of s.ships)if(p.want&&(grown||!p.path.length)){
+ const {want}=p,on=p.path.length>0
+ delete p.want
+ if(p.route.on||p.errand)continue
+ // as far as this world goes: she lies at its edge
+ if(!on&&!grown){if(!mayBe(s,Math.floor(want[0]/CELL),Math.floor(want[1]/CELL)))p.st='At the edge of the world';continue}
+ try{act(s,{kind:'sail',who:p.owner,ship:s.ships.indexOf(p),out:[want[0]+OX,want[1]+OY]})}catch(e){if(!p.path.length)p.st='At anchor'}
+ }
 }
 const OFFING=3 // tiles of sea charted round an island somebody settles
 export function reveal(s,i,r){const l=near(i,r).filter(j=>!s.seen[j]);if(l.length){for(const j of l)s.seen[j]=true;surround(s,l)}}
@@ -332,17 +410,17 @@ function nearestLand(s,i){return near(i,4).find(j=>s.isle[j]>=0)??i}
 export function shore(s,k){
  // open water two or three tiles off island k, clear of other islands and beside a stretch of open
  // coast where a hall and a village would fit; to the east if it can
- let x1=0,y=0,n=0;for(let i=0;i<N;i++)if(s.isle[i]===k){x1=Math.max(x1,xy(i)[0]);y+=xy(i)[1];n++}
+ let x1=0,y=0,n=0;const own=lands(s)[k];for(const i of own){x1=Math.max(x1,xy(i)[0]);y+=xy(i)[1];n++}
  y/=n;let best=s.merchant.at,bd=1e9
  const grass=j=>s.t[j]=='.'&&s.isle[j]===k,sites=new Map() // tiles of possible hall sites → grass around
- for(let i=0;i<N;i++)if(grass(i)){
+ for(const i of own)if(grass(i)){
  const f=footprint(i,'hall');if(!f||!f.every(grass)||!f.some(j=>coastal(s,j)||side(j).some(q=>s.t[q]=='~')))continue
  const m=near(i,7).filter(grass).length;for(const j of f)sites.set(j,Math.max(m,sites.get(j)||0))
  }
  const most=Math.max(1,...sites.values())
  for(let i=0;i<N;i++){
- if(s.t[i]!='~'||coastal(s,i))continue
- const e=Math.hypot(xy(i)[0]-x1-3,xy(i)[1]-y);if(e>=bd)continue
+ if(s.t[i]!='~')continue
+ const e=Math.hypot(xy(i)[0]-x1-3,xy(i)[1]-y);if(e>=bd||coastal(s,i))continue
  const by=near(i,3).map(j=>s.isle[j]).filter(j=>j>=0)
  if(!by.length||!by.every(j=>j===k))continue
  const d=e+30*(1-Math.max(0,...near(i,4).map(j=>sites.get(j)||0))/most)
@@ -647,14 +725,14 @@ const gap=(j,tiles)=>{const [x,y]=xy(j);let d=1e9;for(const q of tiles){const [u
 export function shareOf(s,k,tiles){
  const D=derive(s),theirs=Object.keys(s.b).filter(a=>s.isle[a]==k).flatMap(a=>footprint(+a,s.b[a].n,s.b[a].rot))
  const worked=new Set(Object.entries(D.fields).filter(([a])=>s.isle[a]==k).flatMap(([,l])=>l))
- const mine=new Set();for(let j=0;j<N;j++)if(s.isle[j]===k&&s.t[j]!='~'&&D.occ[j]<0&&!s.roads[j]&&!worked.has(j)&&gap(j,tiles)<gap(j,theirs))mine.add(j)
+ const mine=new Set();for(const j of lands(s)[k])if(s.t[j]!='~'&&D.occ[j]<0&&!s.roads[j]&&!worked.has(j)&&gap(j,tiles)<gap(j,theirs))mine.add(j)
  const out=new Set(tiles),q=[...tiles];for(const j of q)for(const n of side(j))if(mine.has(n)&&!out.has(n)){out.add(n);q.push(n)}
  return [...out]
 }
 function divide(s,k,tiles){
  const I=s.isles[k],root=I.of??k,land=shareOf(s,k,tiles),name=s.isles[root].name,kk=s.isles.length
  const mid=l=>{let x=0,y=0;for(const j of l){x+=xy(j)[0];y+=xy(j)[1]}return [x/l.length,y/l.length]}
- const rest=s.isle.flatMap((v,j)=>v===k?[j]:[]),[ax,ay]=mid(land),[bx,by]=mid(rest),used=new Set(s.isles.map(q=>q.name))
+ const rest=lands(s)[k],[ax,ay]=mid(land),[bx,by]=mid(rest),used=new Set(s.isles.map(q=>q.name))
  const way=Math.abs(ax-bx)>Math.abs(ay-by)?(ax>bx?'East':'West'):ay>by?'South':'North'
  let label=name+' '+way;for(let n=2;used.has(label);n++)label=name+' '+way+' '+n
  s.isles.push({name:label,kind:I.kind,crops:[...I.crops],start:false,of:root,...(I.shared?{shared:true}:{}),owner:null,stock:{},sell:{},buy:{},warn:{}})
@@ -831,7 +909,7 @@ export function settleIn(s,everyone=false){
  for(const a of all){
   const o=s.b[a];if(o.v!=null)continue
   // 0 … 69: every family of variants (2, 5 or 7 of them) reads its own turn off it; not the neighbour's
-  const next=all.filter(b=>s.b[b].v!=null&&s.b[b].n==o.n&&apart(a,b)<=3).map(b=>s.b[b].v),from=(a*37+11)%70
+  const next=all.filter(b=>s.b[b].v!=null&&s.b[b].n==o.n&&apart(a,b)<=3).map(b=>s.b[b].v),[X,Y]=xy(a),from=(((X-OX+(Y-OY)*CELL)*37+11)%70+70)%70 // counted from home, whatever board it is on
   let v=from;for(let k=0;k<70;k++){v=(from+k)%70;if(!next.some(q=>q%5==v%5||q%7==v%7))break}
   o.v=v
  }
@@ -850,9 +928,9 @@ export function settleIn(s,everyone=false){
 export function newLook(s,a,list){
  const o=s.b[a],co=s.co[owner(s,a)];if(o?.n!='house'||o.set||co?.ai||co?.folk)return
  const far=h=>!Object.keys(s.b).some(b=>+b!=a&&s.b[b].look==h.id&&apart(+b,a)<=5),any=q=>{const l=list.filter(h=>h.job==q),f=l.filter(far);return f.length?f:o.trade?l:[]}
- if(o.trade){const l=any(o.trade);if(l.length)o.look=l[(a+s.tick)%l.length].id;else if(o.look&&!list.some(h=>h.id==o.look&&h.job=='any'))delete o.look}
+ if(o.trade){const l=any(o.trade);if(l.length)o.look=l[(xy(a)[0]+s.tick)%l.length].id;else if(o.look&&!list.some(h=>h.id==o.look&&h.job=='any'))delete o.look}
  else if(o.look){if(!list.some(h=>h.id==o.look&&h.job=='any'))delete o.look}
- else if(o.since===s.tick&&o.v%2==0){const l=any('any');if(l.length)o.look=l[(a+s.tick)%l.length].id}
+ else if(o.since===s.tick&&o.v%2==0){const l=any('any');if(l.length)o.look=l[(xy(a)[0]+s.tick)%l.length].id}
 }
 export function act(s,c){
  fit(s)
@@ -894,7 +972,7 @@ function act_(s,c){
  for(const [g,v] of Object.entries(r.ship.cargo)){const n=Math.min(v,d.depot);add(I.stock,g,n);r.ship.cargo[g]-=n;if(!r.ship.cargo[g])delete r.ship.cargo[g]}
  I.owner=who
  // (the island people chart nothing for others: they are there to be found)
- if(!co.folk){for(let j=0;j<N;j++)if(s.isle[j]===r.k)for(const q of near(j,OFFING))s.seen[q]=true;surround(s,s.isle.flatMap((v,j)=>v===r.k?near(j,OFFING):[]));note(s,co.name+' claims '+I.name,who)}}
+ if(!co.folk){const about=lands(s)[r.k].flatMap(j=>near(j,OFFING));for(const q of about)s.seen[q]=true;surround(s,about);note(s,co.name+' claims '+I.name,who)}}
  if(d.beacon)note(s,co.name+' lays the Great Beacon foundation on '+I.name+' · every company can contribute')
  if(!co.folk)reveal(s,c.i,d.depot?8:3)
  return
@@ -1010,7 +1088,13 @@ function act_(s,c){
  // coin the standing trade orders may not touch
  case 'purse':{if(!int(c.n,0,1e6))err('Choose an amount');if(c.n)co.keep=c.n;else delete co.keep;return}
  case 'sail':{
- const p=ship();delete p.errand
+ const p=ship();delete p.errand;delete p.want
+ // beyond what there is yet, out: [x, y] on the board or off it. She makes for the nearest water there is, and what she sees from there opens the next
+ if(!p.cart&&(Array.isArray(c.out)?c.out.length==2&&c.out.every(v=>int(v,-LARGEST*CELL,2*LARGEST*CELL)):int(c.i,0,N-1)&&s.t[c.i]=='?')){
+ const [x,y]=Array.isArray(c.out)?c.out:xy(c.i),want=[x-OX,y-OY],i=toward(s,want),there=i===at(x,y)
+ act(s,{kind:'sail',who,ship:c.ship,i});if(!there){p.want=want;if(p.path.length)p.st='Exploring'}
+ return
+ }
  if(!int(c.i,0,N-1))err('Choose a place to '+(p.cart?'go':'sail')+' to')
  if(p.cart){
  // onto a road, or to the door of that island's store
@@ -1044,7 +1128,7 @@ function act_(s,c){
  case 'anchor':{
  // stop where she is; on a tile another ship rests on, move to the nearest free water
  const p=ship()
- p.route.on=false;p.goal=null;delete p.across;delete p.errand
+ p.route.on=false;p.goal=null;delete p.across;delete p.errand;delete p.want
  if(p.cart){p.path=[];p.st='Standing by';return}
  const taken=claims(s,p),to=taken.has(p.at)?anchorage(s,p.at,taken):p.at
  p.path=to===p.at?[]:route(s,p.at,new Set([to]),true)||[]
@@ -1074,7 +1158,7 @@ function act_(s,c){
  if(s.isles[st.isle].owner!==who)err('Bringing everything home is for your own islands')
  return {isle:st.isle,load:{},unload:{},all:st.all}
  })
- p.route={stops:clean,on:!!c.on&&clean.length>0,k:0};delete p.errand
+ p.route={stops:clean,on:!!c.on&&clean.length>0,k:0};delete p.errand;delete p.want
  if(p.route.on){p.path=[];delete p.across;p.st='On route'}else p.st=p.cart?p.path.length?'On the road':'Standing by':p.path.length?'Sailing':'At anchor'
  return
  }
@@ -1690,10 +1774,11 @@ function merchant(s){
  while(left.length){left.sort((a,b)=>{const [u,v]=place(a),[p,q]=place(b);return Math.hypot(u-px,v-py)-Math.hypot(p-px,q-py)});const j=left.shift();m.calls.push(j);[px,py]=place(j)}
 }
 
-export function advance(s){
+// still: the board stays as it is for now (a game of the walk is on)
+export function advance(s,{still=false}={}){
  fit(s)
  s.tick++
- sailShips(s);merchant(s);produce(s)
+ sailShips(s);if(!still)horizon(s);merchant(s);produce(s)
  if(s.tick%10==0)think(s)
  if(s.young&&s.tick%20==0){let grown=0;for(const j in s.young)if(s.tick-s.young[j]>=GROW){delete s.young[j];grown=1}if(grown)s.ver++}
  if(s.tick%CYCLE==0)live(s)
@@ -1752,9 +1837,12 @@ export function pierAt(s,i,rot=0){
  const [x,y]=xy(i),ways=[[1,0],[0,1],[-1,0],[0,-1]].flatMap(([u,v])=>{const j=at(x+u,y+v);return j>=0&&'.~'.includes(s.t[j])&&s.t[j]!=s.t[i]?[{i:Math.min(i,j),rot:v?1:0}]:[]})
  return ways.length?ways[rot%ways.length]:null
 }
-// How large a sea may be: today's side up to sixteen times its area, and as many tiles as it says
-export const LARGEST=640,sized=w=>w.side===undefined||Number.isInteger(w.side)&&w.side>=160&&w.side<=LARGEST&&w.t?.length===w.side**2
-export const usable=w=>w&&(w.v===VERSION&&sized(w)||w.v===3||w.v===2)
+// a world from a file: its board must be what it says, home on it, and every square within it
+const whole=v=>Number.isInteger(v)
+const sound=w=>{const S=w.sea;if(S===undefined)return w.t?.length===CELL**2
+ return !!S&&[S.m,S.x,S.y,S.max].every(whole)&&S.m>=1&&S.m<=S.max&&S.max<=LARGEST&&S.x>=0&&S.y>=0&&S.x<S.m&&S.y<S.m&&w.t?.length===(S.m*CELL)**2&&Array.isArray(S.open)&&S.open.length<=S.m**2
+ &&S.open.every(q=>Array.isArray(q)&&q.length==2&&q.every(whole)&&q[0]+S.x>=0&&q[1]+S.y>=0&&q[0]+S.x<S.m&&q[1]+S.y<S.m)&&S.open.some(q=>!q[0]&&!q[1])}
+export const usable=w=>w&&(w.v===VERSION&&sound(w)||w.v===3||w.v===2)
 export function migrate(old,seed,o){
  if(!usable(old))return fresh(seed,o)
  fit(old)

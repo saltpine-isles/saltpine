@@ -31,3 +31,17 @@ export function patch(o,ops){
  }
  return o
 }
+
+// A map is mostly the same tile again and again. runs: [value, how many, value, how many …] for a long list; unruns
+// gives the list back, and leaves alone what is a list or a string of tiles already.
+export function runs(a){const out=[];let n=0;for(let i=0;i<a.length;i+=n){for(n=1;i+n<a.length&&a[i+n]===a[i];)n++;out.push(a[i],n)}return {runs:out}}
+export function unruns(o,most=1e7){
+ if(!Array.isArray(o?.runs))return typeof o=='string'?[...o]:o
+ const l=o.runs;let n=0;for(let k=1;k<l.length;k+=2){if(!Number.isInteger(l[k])||l[k]<1||(n+=l[k])>most)return null}
+ const out=Array(n);let i=0;for(let k=0;k<l.length;k+=2)for(const end=i+l[k+1];i<end;i++)out[i]=l[k]
+ return out
+}
+// A world for a file or a message, its three maps (terrain, islands, what is charted) short, and back again
+const MAPS=['t','isle','seen']
+export const pack=s=>({...s,...Object.fromEntries(MAPS.filter(k=>s[k]).map(k=>[k,runs(s[k])]))})
+export const unpack=s=>s&&typeof s=='object'?Object.assign(s,Object.fromEntries(MAPS.filter(k=>s[k]).map(k=>[k,unruns(s[k])]))):s

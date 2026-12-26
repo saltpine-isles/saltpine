@@ -3,18 +3,13 @@
 // busy. It is a fair player: everything goes through act(), so it pays, waits for timber and obeys
 // the charter like anyone. It is no expert: it thinks one step ahead and never tears anything down.
 // ai.mjs uses it for the computer companies; tools/soak.mjs seats it in players' chairs for testing.
-import {strained,gradeAt,ROADS,N,W,xy,near,side,buildings,goods,SHIP,hullOf,tiers,footprint,size,derive,act,route,docks,moorings,claims,unclaimed,dockedAt,barred,finance,flows,islands,pierAt,foods,either,wares,woodsAround,fieldsFor,canUpgrade,services,unlocked,homes,upkeepOf,capOf,coastal,offer,priceAt,beaconOpen,BEACON,giveable,MINUTE} from './rules.mjs'
+import {lands,strained,gradeAt,ROADS,N,W,xy,near,side,buildings,goods,SHIP,hullOf,tiers,footprint,size,derive,act,route,docks,moorings,claims,unclaimed,dockedAt,barred,finance,flows,islands,pierAt,foods,either,wares,woodsAround,fieldsFor,canUpgrade,services,unlocked,homes,upkeepOf,capOf,coastal,offer,priceAt,beaconOpen,BEACON,giveable,MINUTE} from './rules.mjs'
 
 const dish=g=>foods[g]&&!['grain','milk'].includes(g)
 const sum=(o,f=x=>x)=>Object.entries(o).reduce((t,[k,v])=>t+f(v,k),0)
 const tried=(s,id,c)=>{try{act(s,{who:id,...c});return true}catch{return false}}
 
-// the tiles of each island, listed once per map
-const maps=new WeakMap()
-function tilesOf(s,k){
- let m=maps.get(s.isle);if(!m){m=s.isles.map(()=>[]);s.isle.forEach((v,j)=>{if(v>=0&&s.t[j]!='~')m[v]?.push(j)});maps.set(s.isle,m)}
- return m[k]||[]
-}
+const tilesOf=(s,k)=>(lands(s)[k]||[]).filter(j=>s.t[j]!='~')
 const some=(s,k,c)=>tilesOf(s,k).some(j=>s.t[j]==c)
 
 // what stands on island k, what it makes and uses, and who lives there
@@ -237,7 +232,7 @@ const offers=(s,k,what)=>what=='room'?!s.isles[k].kind.includes('Small')&&tilesO
 // a free island that has it, the nearest first. Computer companies leave players a choice: another
 // island with the same must stay free, and several islands besides.
 function target(s,id,what){
- const co=s.co[id],free=s.isles.map((_,k)=>k).filter(k=>!s.isles[k].owner&&!barred(s,id,k)&&!s.isles[k].folk&&s.isle.includes(k)),fit=free.filter(k=>offers(s,k,what))
+ const co=s.co[id],free=s.isles.map((_,k)=>k).filter(k=>!s.isles[k].owner&&!barred(s,id,k)&&!s.isles[k].folk&&lands(s)[k].length),fit=free.filter(k=>offers(s,k,what))
  if(co.ai&&(free.length<5||fit.length<2))return -1
  const h=homes(s,id)[0],at=middle(tilesOf(s,h)),far=k=>{const m=middle(tilesOf(s,k));return Math.hypot(m[0]-at[0],m[1]-at[1])}
  const other=what=='tools'?'clothes':'tools'

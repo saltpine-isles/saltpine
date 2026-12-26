@@ -1,7 +1,8 @@
 // Input, menus, panels, HUD and camera. Every action goes through POST /act and rules.mjs.
 import * as R from '../world/rules.mjs'
+import {SEAS} from '../world/mapgen.mjs'
 import {steps} from '../world/guide.mjs'
-import {patch} from '../world/sync.mjs'
+import {patch,unruns} from '../world/sync.mjs'
 import {ask,listen,asset,alone,keepSafe,serverAt} from '../host/link.mjs'
 import {draw,tileOf,icon,minimap,legend,homes,reach,stats,styleOf,designOf,likeOf} from './view.mjs'
 import {unspinDir,spinDir} from '../world/turn.mjs'
@@ -87,10 +88,7 @@ function receive(e){
  if(m.full){
  // the game itself was changed and started again: this page is from before
  if(code&&m.full.code&&m.full.code!==code)return location.reload()
- // a world of another size: everything here was measured for this one
- if(s&&s.side!==m.full.side)return location.reload()
- R.fit(m.full);W=R.W;H=R.H
- code=m.full.code||code;base=m.full;base.t=[...base.t]
+ code=m.full.code||code;base=m.full;base.t=unruns(base.t);base.isle=unruns(base.isle)
  }
  else if(!base||m.seq!==expect)return connect() // missed a message: start over from a full snapshot
  else base=patch(base,m.ops)
@@ -98,6 +96,17 @@ function receive(e){
  // under another page the board rests, and catches up when it is seen again
  if(house.page&&s?.id===base.id){ready=owed=true;return}
  take()
+}
+// Turns to the board of world a. When the sea has grown and home moved on it (rules.mjs, shift), every tile has another
+// number: the camera goes along, so that nobody sees it happen, and what was half done by tile is let go. True: it has.
+function onBoard(a){
+ const was=W,o=s&&s.id===a.id?R.originOf(s):null,[x,y]=R.originOf(a);R.fit(a);W=R.W;H=R.H
+ if(!o||was===W&&o[0]===x&&o[1]===y)return false
+ const dx=x-o[0],dy=y-o[1],to=i=>i==null||i<0?i:R.at(i%was+dx,Math.floor(i/was)+dy)
+ v.x+=dx;v.y+=dy;v.focus=to(v.focus);v.over=to(v.over);if(ring>=0)ring=to(ring);if(drag){drag=null}
+ for(const k in prevAt)prevAt[k]=to(prevAt[k]);for(const k in drove)if(drove[k])drove[k]=[drove[k][0]+dx,drove[k][1]+dy]
+ stroke=null;placed=-1;ghostCache={};planCache={};popup.hidden=true
+ return true
 }
 let chart={} // the terrain as last taken, and which of it has been seen
 function take(late=false){
@@ -108,6 +117,7 @@ function take(late=false){
  a.isle=isle.slice();a.t=t.join('')
  if(chart.t!==a.t)chart={t:a.t,seen:t.map(ch=>ch!='?')}
  a.seen=chart.seen
+ const moved=onBoard(a)
  glide.from={};glide.road={};glide.t=performance.now()
  // the last move of each ship, in tiles; view.mjs works out which way that looks on screen
  const move=(key,at)=>{const o=prevAt[key];if(o!=null&&o!=at){glide.from[key]=o;const [x,y]=xy(o),[u,w]=xy(at);course[key]=[u-x,w-y]}prevAt[key]=at}
@@ -122,7 +132,7 @@ function take(late=false){
  if(s){shipSel=-1;isleSel=-1;draft=null;ring=-1;prevAt.length=drove.length=0;delete prevAt.trader;for(const k in course)delete course[k];$('worlds').hidden=true}
  }
  const first=!s||s.id!==a.id,old=s;s=a;R.christen(s);ready=true
- if(!first&&!late&&!document.hidden&&!house.page)for(const [name,o] of changes(old,s,me,earshot))play(name,o)
+ if(!first&&!late&&!moved&&!document.hidden&&!house.page)for(const [name,o] of changes(old,s,me,earshot))play(name,o)
  if(!s.co[me])joinDialog();else $('join').hidden=true
  if(first)home()
  news();hud();firstSteps()
@@ -169,6 +179,7 @@ function visit(box){
  const f=box.querySelector('form.visit'),no=f.nextElementSibling;f.at.value=localStorage.getItem('saltpine.server')||''
  f.onsubmit=e=>{e.preventDefault();try{const to=serverAt(f.at.value);localStorage.setItem('saltpine.server',f.at.value.trim());location.assign(to)}catch(x){no.textContent=x.message;no.hidden=false}}
 }
+const seas=(on,least,most)=>SEAS.filter(n=>n>=least&&n<=most).map(n=>'<option value='+n+(n==on?' selected':'')+'>'+(n==1?'this size':n+' × '+n)).join('')
 const dice=()=>String(Math.floor(Math.random()*1e6))
 async function worldsDialog(){
  const box=$('worlds').querySelector('.box');$('worlds').hidden=false
@@ -181,10 +192,10 @@ async function worldsDialog(){
  const C=L.current
  box.innerHTML='<h2>Worlds</h2><p class=fine>'+(alone?'Your worlds are kept in this browser, on this device, and nowhere else. A browser may clear them when space runs short or when you clear its data, so keep a file of any world you care for. The world you leave is kept as an autosave first.':'Everyone on this server plays the same world. Loading or starting one changes it for all of them; the world you leave is kept as an autosave first.')+'</p>'
  +'<h3>Now playing</h3>'+row(C,dl(C))
- +'<form id=wsave><input id=wname maxlength=40 value="'+esc(C.name)+'"><button class=go>Save a copy</button><button type=button id=wrename title="Rename the world being played">Rename</button></form>'
+ +'<form id=wsave><input id=wname maxlength=40 value="'+esc(C.name)+'"><button class=go>Save a copy</button><button type=button id=wrename title="Rename the world being played">Rename</button></form><form id=wgrow><label class=fine title="Where a ship reaches the end of the sea it goes on, and new islands lie there, up to this size. Nothing that stands is changed">The sea may grow to <select id=wmax>'+seas(C.sea.max,C.sea.wide,Math.max(L.most,C.sea.max))+'</select></label></form>'
  +'<h3>Saves</h3>'+(L.saves.map(w=>row(w,load(w)+dl(w)+'<button class=danger data-del="'+w.file+'" title="Delete this save">✕</button>')).join('')||'<p class=fine>None yet. Save a copy above.</p>')+(L.bring?'<div class=btns><button id=wbring>Open a world from a file</button><input id=wfile type=file accept=".json,application/json" hidden></div>':'')+'<label class=fine style="display:flex;gap:5px;align-items:center" title="A file holds the houses and people made in the workshop and the wardrobe. Company names are always in it"><input type=checkbox id=wnames style="flex:none;width:auto"'+(localStorage.getItem('saltpine.names')?' checked':'')+'>Files say who made each house and person</label>'
  +'<h3>Autosaves</h3><p class=fine>Every hour and before every load or new world; the newest '+L.keep+' are kept, plus the last one of each other world.</p>'+(L.autosaves.map(w=>row(w,load(w)+dl(w))).join('')||'<p class=fine>None yet.</p>')
- +'<h3>New world</h3><form id=wnew><input id=wnewname maxlength=40 placeholder="Name the new world"><label class=fine title="A number or any words. The same seed always gives the same islands, on every machine">Seed <input id=wseed maxlength=24 spellcheck=false autocomplete=off value="'+dice()+'"></label><button type=button id=wdice title="Another number">Roll</button><label class=fine title="A large island in the middle, parted by mountains into four homes, one for each company"><input type=checkbox id=wfour checked>Four-corner island</label><i class=turn></i><label class=fine title="Companies the game plays. They trade with you, take islands of their own and never give to the beacon">Computer companies <select id=wai><option>0<option selected>1<option>2<option>3</select></label><label class=fine title="A step behind: they get each charter after the leading player leaves it, and stay smaller. Their own pace: they grow as fast as they can">They grow <select id=wpace><option value="">a step behind you<option value=1>at their own pace</select></label><label class=fine title="A people already living on an island of their own: trade with them, make friends, live beside them"><input type=checkbox id=wfolk checked>Island people</label><button class=danger>Start new world</button></form>'
+ +'<h3>New world</h3><form id=wnew><input id=wnewname maxlength=40 placeholder="Name the new world"><label class=fine title="A number or any words. The same seed always gives the same islands, on every machine">Seed <input id=wseed maxlength=24 spellcheck=false autocomplete=off value="'+dice()+'"></label><button type=button id=wdice title="Another number">Roll</button><label class=fine title="A large island in the middle, parted by mountains into four homes, one for each company"><input type=checkbox id=wfour checked>Four-corner island</label><i class=turn></i><label class=fine title="A world begins with one stretch of sea. Where a ship reaches its end the sea goes on, and new islands lie there, up to this size: 4 × 4 holds about 300 islands">The sea may grow to <select id=wsea>'+seas(Math.min(4,L.most),1,L.most)+'</select></label><label class=fine title="Companies the game plays. They trade with you, take islands of their own and never give to the beacon">Computer companies <select id=wai><option>0<option selected>1<option>2<option>3</select></label><label class=fine title="A step behind: they get each charter after the leading player leaves it, and stay smaller. Their own pace: they grow as fast as they can">They grow <select id=wpace><option value="">a step behind you<option value=1>at their own pace</select></label><label class=fine title="A people already living on an island of their own: trade with them, make friends, live beside them"><input type=checkbox id=wfolk checked>Island people</label><button class=danger>Start new world</button></form>'
  +(alone?'<h3>Play with others</h3>'+elsewhere:'')+'<p style="text-align:right;margin-top:14px"><button id=wclose>Close</button></p>'
  if(alone)visit(box)
  $('wnames').onchange=e=>{if(e.target.checked)localStorage.setItem('saltpine.names',1);else localStorage.removeItem('saltpine.names')}
@@ -199,10 +210,11 @@ async function worldsDialog(){
  box.querySelectorAll('button[data-load]').forEach(b=>twice(b,alone?'Load it?':'Load for everyone?',async()=>{if(await worldOp({op:'load',file:b.dataset.load}))toast('World loaded')}))
  box.querySelectorAll('button[data-del]').forEach(b=>twice(b,'Delete?',async()=>{if(await worldOp({op:'delete',file:b.dataset.del}))worldsDialog()}))
  $('wdice').onclick=()=>{$('wseed').value=dice()}
- twice($('wnew').querySelector('button.danger'),alone?'Start it?':'Start it for everyone?',async()=>{if(await worldOp({op:'new',name:$('wnewname').value,seed:$('wseed').value,four:$('wfour').checked,rivals:+$('wai').value,pace:!!$('wpace').value,folk:$('wfolk').checked}))toast('A new archipelago')})
+ twice($('wnew').querySelector('button.danger'),alone?'Start it?':'Start it for everyone?',async()=>{if(await worldOp({op:'new',name:$('wnewname').value,seed:$('wseed').value,four:$('wfour').checked,max:+$('wsea').value,rivals:+$('wai').value,pace:!!$('wpace').value,folk:$('wfolk').checked}))toast('A new archipelago')})
  $('wnew').onsubmit=e=>e.preventDefault()
  $('wsave').onsubmit=async e=>{e.preventDefault();if(await worldOp({op:'save',name:$('wname').value})){toast('Saved');worldsDialog()}}
  $('wrename').onclick=async()=>{if(await worldOp({op:'rename',name:$('wname').value})){toast('Renamed');worldsDialog()}}
+ $('wmax').onchange=async()=>{if(await worldOp({op:'sea',max:+$('wmax').value}))toast('Set for everyone');worldsDialog()}
  $('wclose').onclick=()=>$('worlds').hidden=true
 }
 
@@ -225,12 +237,12 @@ function title(i){
 }
 function home(){
  // a reloaded page looks where it looked before
- try{const o=JSON.parse(sessionStorage.getItem('saltpine.view')||'null');sessionStorage.removeItem('saltpine.view');if(o&&o.id==s.id&&o.me==me){Object.assign(v,{x:o.x,y:o.y,zoom:o.zoom});return}}catch{}
+ try{const o=JSON.parse(sessionStorage.getItem('saltpine.view')||'null');sessionStorage.removeItem('saltpine.view');if(o&&o.id==s.id&&o.me==me){const [x,y]=R.originOf(s);Object.assign(v,{x:o.x+x,y:o.y+y,zoom:o.zoom});return}}catch{}
  const hall=Object.keys(s.b).find(a=>s.b[a].n=='hall'&&s.isles[s.isle[a]]?.owner===me)
  const k=myShip()
  center(hall!=null?+hall:k>=0?s.ships[k].at:R.at(W>>1,H>>1))
 }
-addEventListener('pagehide',()=>{if(s&&me)sessionStorage.setItem('saltpine.view',JSON.stringify({id:s.id,me,x:v.x,y:v.y,zoom:v.zoom}))})
+addEventListener('pagehide',()=>{if(s&&me)sessionStorage.setItem('saltpine.view',JSON.stringify({id:s.id,me,x:v.x-R.originOf(s)[0],y:v.y-R.originOf(s)[1],zoom:v.zoom}))})
 function center(i){[v.x,v.y]=xy(i);v.focus=i}
 // turn the camera a quarter, about the middle of the screen
 // --- first steps (guide.mjs) ----------------------------------------------------------------
@@ -465,7 +477,7 @@ function showDetail(n){
 // where the crops and ore are, for hints
 const where=what=>{
  // islands you hold or could still settle come first; one that belongs to somebody else is no advice
- const l=s.isles.map((I,k)=>[I,k]).filter(([I,k])=>I.crops.includes(what)&&s.isle.includes(k)&&(I.owner===me||(!I.owner||R.open(s,me,k))&&I.of==null&&!R.barred(s,me,k))).sort((a,b)=>(b[0].owner===me)-(a[0].owner===me)).map(([I])=>I.name)
+ const l=s.isles.map((I,k)=>[I,k]).filter(([I,k])=>I.crops.includes(what)&&R.lands(s)[k].length>0&&(I.owner===me||(!I.owner||R.open(s,me,k))&&I.of==null&&!R.barred(s,me,k))).sort((a,b)=>(b[0].owner===me)-(a[0].owner===me)).map(([I])=>I.name)
  return l.length>4?l.slice(0,4).join(', ')+' and more':l.join(', ')||'an island still to be found'
 }
 // buildings named in the advice are links to their cards, ready to place
@@ -551,7 +563,7 @@ function neighbour(){
 // Islands: an overview first, grouped by holder (yours, each other company, unclaimed), then one
 // island's details. isleSel −1 is the overview; clicking an island on the map opens it.
 function isleSummary(){
- const known=s.isles.map((I,k)=>k).filter(k=>s.isle.includes(k)),total=s.isles.length
+ const known=s.isles.map((I,k)=>k).filter(k=>R.lands(s)[k].length>0),total=s.isles.length
  const by=new Map([[me,[]]]);for(const c in s.co)if(!by.has(c))by.set(c,[]);by.set(null,[])
  for(const k of known)by.get(s.isles[k].owner??null).push(k)
  const res=k=>{let n=0;for(const [a,b] of Object.entries(s.b))if(b.n=='house'&&s.isle[a]==k)n+=b.pop;return n}
@@ -609,7 +621,7 @@ function folkHTML(o){
  return '<div class=cap>Island people</div><p><b>'+R.FRIEND[m].name+'</b>'+(n?' · '+Math.floor(g)+' of '+n.at+' goodwill to '+n.name.toLowerCase():'')+'</p><div class=bar><span style="width:'+Math.min(100,g/(n?.at||g||1)*100)+'%"></span></div>'
 }
 function islandPanel(){
- const known=s.isles.map((I,k)=>k).filter(k=>s.isle.includes(k))
+ const known=s.isles.map((I,k)=>k).filter(k=>R.lands(s)[k].length>0)
  if(!known.includes(isleSel))isleSel=-1
  if(isleSel<0){
  if(!setHTML(isleSummary()+(known.length?'':'<p>Nothing charted yet.</p>')))return
@@ -760,7 +772,7 @@ function fleetPanel(){
  }else{
  // route editor
  if(!draft||draft.ship!==k)draft={ship:k,stops:JSON.parse(JSON.stringify(p.route.stops)),on:p.route.on}
- const settled=s.isles.map((I,j)=>j).filter(j=>s.isles[j].owner&&s.isle.includes(j)&&(!cart||draft.stops.some(q=>q.isle==j)||R.trail(s,p.at,R.doors(s,j)))) // only islands somebody has charted, and for a cart those a road leads to
+ const settled=s.isles.map((I,j)=>j).filter(j=>s.isles[j].owner&&R.lands(s)[j].length>0&&(!cart||draft.stops.some(q=>q.isle==j)||R.trail(s,p.at,R.doors(s,j)))) // only islands somebody has charted, and for a cart those a road leads to
  h+='<div class=btns><button id=autoroute title="Up to five ideas: goods one port can spare and another lacks, by value and distance. Press again for the next">'+(draft.ideas?'Next idea':'Suggest a route')+'</button><button id=homeward'+(settled.filter(j=>s.isles[j].owner===me).length>1?'':' disabled')+' title="Go there, take all that island can spare, unload it at your main island, and again. What its people and workshops need stays">Bring everything home</button></div><p class=fine>'+(p.route.on?'<span class=pos>● Running</span>':'○ Stopped')+'</p><p class=fine id=routewhy'+(draft.why?'':' hidden')+'>'+(draft.why||'')+'</p>'
  if(draft.ideas)h+='<div class=ideas>'+draft.ideas.map((x,n)=>{const [a,b]=x.stops,l=(st)=>Object.keys(st.load).map(gi).join('');return '<button data-idea='+n+(n==draft.idea?' class=on':'')+' title="'+esc(x.notes.join('\n'))+'"><span><b>'+s.isles[a.isle].name+' ⇄ '+s.isles[b.isle].name+'</b><em>'+(x.supplies?'supplies · ':'')+x.secs+' s a leg</em></span><small>'+(l(a)?'→ '+l(a):'')+(l(b)?' ← '+l(b):'')+'</small></button>'}).join('')+'</div>'
  draft.stops.forEach((st,n)=>{
@@ -845,7 +857,7 @@ function companyPanel(){
  const by=Object.entries(o.by||{})
  if(by.length)h+='<p class=fine>Given so far: '+by.map(([c,G])=>'<b style="color:'+(s.co[c]?.color||'#fff')+'">'+esc(s.co[c]?.name||'?')+'</b> '+Object.entries(G).map(([g,v])=>n0(v)+' '+(g=='coin'?'coin':goods[g].name.toLowerCase())).join(', ')).join(' · ')+'</p>'
  }
- h+='<div class=cap>Companies</div>'+Object.entries(s.co).filter(([id])=>!s.co[id].folk||R.islands(s,id).some(k=>s.isle.includes(k))).map(([id,c])=>'<div class=corow><i class=dot style="background:'+c.color+'"></i><b>'+esc(c.name)+'</b>'+(c.ai?' <small style="width:auto">'+(c.folk?'island people':'neighbor')+' · plays itself</small>':'')+'<small>'+R.census(s,id).all+' residents · '+R.islands(s,id).map(k=>s.isles[k].name).join(', ')+'</small></div>'+(c.ai||id==me?'':'<div class="btns sub">'+[100,500,1000].map(n=>'<button data-present='+id+' data-n='+n+(co.coin<n?' disabled':'')+' title="Give '+esc(c.name)+' '+fmt(n)+' coin">Give '+fmt(n)+'</button>').join('')+'</div>')).join('')
+ h+='<div class=cap>Companies</div>'+Object.entries(s.co).filter(([id])=>!s.co[id].folk||R.islands(s,id).some(k=>R.lands(s)[k].length>0)).map(([id,c])=>'<div class=corow><i class=dot style="background:'+c.color+'"></i><b>'+esc(c.name)+'</b>'+(c.ai?' <small style="width:auto">'+(c.folk?'island people':'neighbor')+' · plays itself</small>':'')+'<small>'+R.census(s,id).all+' residents · '+R.islands(s,id).map(k=>s.isles[k].name).join(', ')+'</small></div>'+(c.ai||id==me?'':'<div class="btns sub">'+[100,500,1000].map(n=>'<button data-present='+id+' data-n='+n+(co.coin<n?' disabled':'')+' title="Give '+esc(c.name)+' '+fmt(n)+' coin">Give '+fmt(n)+'</button>').join('')+'</div>')).join('')
  h+='<div class=cap>Building style</div><div class=btns>'+Object.entries(R.cultures).map(([k,n])=>'<button data-style='+k+((co.style||'european')==k?' class=on':'')+'>'+n+'</button>').join('')+'</div>'
  h+='<div class=cap>Log</div><div class=log>'+s.log.filter(L=>L.c==null||L.c===me).slice(0,12).map(L=>'<div><small>'+Math.floor(L.t/120)+'m</small> '+esc(L.m)+'</div>').join('')+'</div>'
  if(!setHTML(h))return
@@ -1032,7 +1044,7 @@ function click(e){
  }
  if(!tool&&hit<0&&i>=0)poke(i)
  if(!tool&&(hit>=0||v.hitTrader(e.offsetX,e.offsetY))){aboard(hit,e);return}
- if(tool?.name=='sail'){if(i>=0)sailTo(i);return}
+ if(tool?.name=='sail'){if(i>=0)sailTo(i);else beyond(...spot(e.offsetX,e.offsetY));return}
  if(tool?.name=='reclaim'){if(i>=0)order({kind:'remove',i});return}
  if(tool){const g=ghost();if(g?.ok){placed=v.over;order({kind:'build',name:tool.name,i:g.anchor,rot:g.rot});if(buildings[tool.name].ship||buildings[tool.name].beacon)tool=null;panel()}else if(g?.far){if(!offerKit(g,sailer(),e))fetchShip(g)}else if(g&&!(g.kit>=0&&offerKit(g,g.kit,e)))toast(g.err);return}
  const a=i>=0?thing(i):null
@@ -1064,6 +1076,16 @@ async function fetchShip(g){
  const [x,y]=xy(g.anchor),sea=near(g.anchor,4).filter(j=>s.t[j]=='~').sort((a,b)=>{const d=j=>Math.hypot(xy(j)[0]-x-1,xy(j)[1]-y-1);return d(a)-d(b)})
  if(!sea.length)return toast(g.err)
  if(await order({kind:'sail',ship:k,i:sea[0]}))toast(s.ships[k].name+' is on her way. Build when she is there.')
+}
+// the tile under a point of the screen, on the board or beside it
+const spot=(x,y)=>{const [a,b]=ground_(x-sea.clientWidth/2,y-sea.clientHeight/2);return [Math.round(v.x+a),Math.round(v.y+b)]}
+// the dark beside the board: there may be more sea (rules.mjs, a sea that grows)
+const more=(x,y)=>R.mayBe(s,...R.squareAt([x,y]))
+async function beyond(x,y){
+ const k=myShip();if(k<0)return
+ if(s.ships[k].cart)return toast('A cart keeps to the roads')
+ if(!more(x,y))return toast('The world ends there')
+ if(await order({kind:'sail',ship:k,out:[x,y]})){toast(s.ships[k].name+' sails into the unknown');if(tool?.name=='sail')tool=null;panel();info()}
 }
 // one destination per click on Sail or on a ship, so the next click on a building inspects it again
 async function sailTo(i){
@@ -1186,7 +1208,10 @@ sea.oncontextmenu=e=>{
  if(tool){tool=null;panel();info();return}
  const hit=v.hitShip(e.offsetX,e.offsetY),i=v.pick(e.offsetX,e.offsetY)
  if(hit>=0||v.hitTrader(e.offsetX,e.offsetY))return aboard(hit,e)
- if(i<0)return
+ if(i<0){
+ const at=spot(e.offsetX,e.offsetY),k=sailer();if(k>=0&&more(...at))show(e,'<b>Uncharted</b><p>Nobody has sailed here yet.</p>',[['Explore here with the '+s.ships[k].name,()=>{const o=order({kind:'sail',ship:k,out:at});return o}]])
+ return
+ }
  if(s.t[i]=='?'){const k=sailer();if(k>=0)show(e,'<b>Uncharted</b><p>Nobody has sailed here yet.</p>',[['Explore here with the '+s.ships[k].name,()=>order({kind:'sail',ship:k,i})]]);return}
  v.focus=i
  const a=thing(i)
@@ -1271,7 +1296,7 @@ const guide={
  'Ships':['Click your ship to take the helm, then click where she should go: open water, an island (she moors at its port, or off that coast) or the dark sea to explore.','Sail round something and everything inside your circle is charted. A ship takes a short cut through the dark when the charted way is a quarter longer or more, and turns aside if she meets land.','With the helm in hand the corner map shows the whole world, and a click on it sails there.','Moor within 4 tiles of a hall, outpost or coastal warehouse to load, unload or trade.','A new island needs an outpost: 8 timber and 3 tools aboard, and 300 coin. Harbor → Load outpost kit packs that and a little more; or point at the spot first, and she fetches a kit and comes back there.','You start with a boat: '+R.HULLS.boat.slots+' kinds of goods, '+SHIP.cap+' of each, and routes between '+R.HULLS.boat.stops+' harbors. A Shipyard launches bigger ships: '+R.HULLS.ship.slots+' kinds, and routes of up to '+R.HULLS.ship.stops+' harbors. A company may have four in all.'],
  'Carts':['A Cartwright builds carts, up to '+R.CART.max+' for a company. A cart is part of your fleet like a ship: '+R.HULLS.cart.slots+' kinds of goods, '+R.HULLS.cart.cap+' of each, two stops, a third of the upkeep.','It goes wherever roads and bridges go, over the border too. Build your road up to the border, have your neighbor do the same, and carts of either of you can trade at both stores.','A cart can be driven to the Great Beacon too, once a road touches it, and what it carries can be given there.','The road sets the pace: a cart on gravel is a third faster than on dirt, on cobbles two thirds. Pave roads is under Build, Tools, or right-click a road.','It loads and unloads on the road beside a hall, outpost or warehouse. Trade works as in a harbor: Sell over, Buy to and prices.','It cannot settle an island: that still takes a ship.','<b>The big island</b> in the middle of the sea has four corners with mountains between them, and a pass through each ridge. A company gets one corner and no more, and the companies the game plays get none. When you found a company you may start beside it.'],
  'Trade routes':['A ship repeats its stops for as long as the route runs.','At each stop she first unloads until the <b>island</b> holds the number set, then loads until her <b>hold</b> holds the number set.','Bring everything home goes to one island, takes all it can spare and unloads it at your main one. What the people and workshops there need stays, and what they begin to make later comes along by itself.','Stops at other companies’ ports trade through their orders.','Suggest a route lists up to five ideas, the best first: what one port can spare and another lacks. Click one, or press the button again for the next, adjust it, then Save & run. Timber, stone and tools come as ideas of their own, or fill a way that would be sailed empty.'],
- 'Worlds':['<b>World</b> in the header saves, loads and starts worlds. A new world grows from its <b>seed</b>, a number or any words: how many islands, their kinds, sizes, crops and names. The same seed and the same choice of the four-corner island always give the same chart, on every computer, so a good one can be passed on. The seed of a world stands beside its name there.','Whatever the seed, every good can be raised on at least two islands, though perhaps not near you. Most islands are of a middling size; very large ones are rare, and have room for several companies.'],
+ 'Worlds':['The sea goes on where your ships go: when one reaches the end of it, more sea and new islands lie beyond. How far, <b>World</b> says under <b>The sea may grow to</b>. It can be raised at any time, and nothing that stands is changed.','<b>World</b> in the header saves, loads and starts worlds. A new world grows from its <b>seed</b>, a number or any words: how many islands, their kinds, sizes, crops and names. The same seed and the same choice of the four-corner island always give the same chart, on every computer, so a good one can be passed on. The seed of a world stands beside its name there.','Whatever the seed, every good can be raised on at least two islands, though perhaps not near you. Most islands are of a middling size; very large ones are rare, and have room for several companies.'],
  'Neighbors':['The top bar counts people (● online) and companies the game plays (◆ AI).','A neighbor sells what it makes and buys what you make. It stays one charter behind the leading company and smaller, but it may settle a second island when plenty are free. It never gives to the beacon.','A new world can have up to three of them, or let them grow at their own pace: Worlds → New world.','On another company’s island, <b class=buys>blue</b> is what they sell and you can buy, <b class=sells>green</b> is what they buy and you can sell.','The island people were here first. Every trade earns goodwill and a gift counts four times. Friends let you settle beside them; kin send you pearls.','The Tern & Gull trader sails between the islands and the mainland, and loads there what standing orders ask for. It is the emergency way out: double price for what it brings, 80 % for what it takes.','On the island page you can let other companies settle beside you.'],
  'Money':['Taxes come in from every resident. A <b>Tax keeper</b> lifts them by 5 % on its island.','Buildings and ships cost upkeep; a paused building costs a quarter of it.','To help another player, <b>give them coin</b>: Company, under Companies.','People who rise pay more and want more. <b>Pause upgrades</b>, in the top bar beside the island’s name, keeps everybody on that island the kind they are; click a house to let just that one rise.','Orders to buy are the dear way: the trader fills them up again on every call, at double price. An order in orange is not needed: nobody there uses the good, more is made than used, or your own ship carries it away. Company → Keep back from trade orders sets coin they may not touch.','With less than nothing in the treasury, everything works at half pace.'],
  'The Great Beacon':['It opens when the archipelago has '+BEACON.merchants+' merchants. One company lays it on its coast and every company can give to it: Company → Give.','When it is lit, everyone wins together, and play goes on.'+(offers('games')?' Every company can then build a <b>Game hall</b>.':'')],

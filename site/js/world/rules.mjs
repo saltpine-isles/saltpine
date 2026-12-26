@@ -1,10 +1,14 @@
 // Saltpine rules: world, companies, construction, economy, population, ships and the trader.
 // Shared by the host, the pages and the tests. No drawing here.
-import {W,H,GEN,generate,discover,resting} from './mapgen.mjs'
+import {W,H,CELL,GEN,generate,discover,resting,span} from './mapgen.mjs'
 import {think,settle} from './ai.mjs'
 import {startVillage,villageSite} from './guide.mjs'
 export {W,H}
-export const N=W*H,VERSION=4
+export const VERSION=4
+export let N=W*H
+// Turns to world s: from here on W, H and N are its own. Whoever holds several worlds calls this before asking anything
+// about one; act, advance and migrate do so themselves.
+export function fit(s){if(span(s?.side)){N=W*H;stands=new Int32Array(N).fill(-1)}return s}
 export const CYCLE=20,MINUTE=120 // ticks are 0.5 s, so a cycle is 10 s
 export const xy=i=>[i%W,Math.floor(i/W)]
 export const at=(x,y)=>x<0||y<0||x>=W||y>=H?-1:y*W+x
@@ -20,7 +24,7 @@ export const ground={'~':'Sea','.':'Grass',T:'Forest','^':'Rock','*':'Ore vein',
 // Woods come in stands: every tile belongs to the nearest of scattered points about nine tiles
 // apart, and a whole stand is one kind of tree (which kind depends on the island: woods below)
 const hash=(x,y)=>{let h=(x*374761393+y*668265263)|0;h=Math.imul(h^(h>>>13),1274126177);return ((h^(h>>>16))>>>0)/4294967295}
-const stands=new Int32Array(N).fill(-1)
+let stands=new Int32Array(N).fill(-1)
 function stand(i){
  if(stands[i]>=0)return stands[i]
  const [x,y]=xy(i),cx=Math.floor(x/9),cy=Math.floor(y/9);let best=1e9
@@ -267,8 +271,8 @@ function pin(s){
 // o: what sow made of a player's wishes (mapgen.mjs), or a finished map (testworld.mjs). sown: what to type to get this world again; it gives the whole
 // chart away, so it stays out of snapshots
 export function fresh(seed=1,o={}){
- const {t,isle,isles,home}=o.map||generate(seed,o)
- return {v:VERSION,ver:0,seed,...(o.word?{sown:{word:o.word,four:o.four!==false,gen:GEN}}:{}),home,t,isle,isles,b:{},roads:{},seen:Array(N).fill(false),co:{},ships:[],tick:0,won:false,
+ fit(o);const {t,isle,isles,home}=o.map||generate(seed,o)
+ return {v:VERSION,ver:0,...(W==CELL?{}:{side:W}),seed,...(o.word?{sown:{word:o.word,four:o.four!==false,gen:GEN}}:{}),home,t,isle,isles,b:{},roads:{},seen:Array(N).fill(false),co:{},ships:[],tick:0,won:false,
  pins:Object.keys(GREW),merchant:{at:home,path:[],wait:0,cargo:{},calls:[],st:'At the mainland'},log:[{t:0,m:'The archipelago awaits'}]}
 }
 const OFFING=3 // tiles of sea charted round an island somebody settles
@@ -312,7 +316,7 @@ export function join(s,name,color,style,where,village=false){
  const taken=new Set(s.ships.filter(p=>!p.sold).map(p=>s.isle[nearestLand(s,p.at)]))
  // the largest free start island, else the largest free one
  const land=s.isles.map(()=>0);for(const k of s.isle)if(k>=0)land[k]++
- const open=s.isles.map((_,k)=>k).filter(k=>!s.isles[k].owner&&!taken.has(k)&&!s.isles[k].folk).sort((a,b)=>s.isles[b].start-s.isles[a].start||land[b]-land[a])
+ const open=s.isles.map((_,k)=>k).filter(k=>!s.isles[k].owner&&!taken.has(k)&&!s.isles[k].folk).sort((a,b)=>s.isles[b].start-s.isles[a].start||(s.isles[a].far||0)-(s.isles[b].far||0)||land[b]-land[a])
  // or, asked for, a free corner of the big island
  const four=where=='corner'?s.isles.findIndex((I,k)=>I.four&&!I.owner&&!taken.has(k)):-1;if(four>=0)open.unshift(four)
  // with a village to begin with: on the first of them that has a place for one
@@ -851,6 +855,7 @@ export function newLook(s,a,list){
  else if(o.since===s.tick&&o.v%2==0){const l=any('any');if(l.length)o.look=l[(a+s.tick)%l.length].id}
 }
 export function act(s,c){
+ fit(s)
  const r=act_(s,c);if(c.kind=='build'&&c.name!='road')settleIn(s);return r
 }
 function act_(s,c){
@@ -1148,20 +1153,26 @@ export function route(s,from,targets,fog){
  const at_=p.at,add_=(j,v)=>rest.set(j,Math.max(rest.get(j)||0,v))
   for(const j of near(at_,2))if(Math.abs(j%W-at_%W)<2&&Math.abs(Math.floor(j/W)-Math.floor(at_/W))<2)add_(j,1.5);add_(at_,6)
  }
- const dist=new Float64Array(N).fill(Infinity),prev=new Int32Array(N).fill(-1),heap=[]
+ // Straight for the targets: a tile counts with what is left at least, as the crow sails to the box round them all, so
+ // the sea behind her is not searched. far never says too much, so what is found is still the shortest way.
+ let x0=W,y0=H,x1=-1,y1=-1;for(const j of targets){const x=j%W,y=(j-x)/W;if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y}
+ const far=(x,y)=>{const a=x<x0?x0-x:x>x1?x-x1:0,b=y<y0?y0-y:y>y1?y-y1:0;return a>b?a+b*.41:b+a*.41}
+ const dist=new Float64Array(N).fill(Infinity),prev=new Int32Array(N).fill(-1),done=new Uint8Array(N),wet=new Int8Array(N).fill(-1),heap=[],open=j=>j>=0&&(wet[j]<0?wet[j]=sea(j)?1:0:wet[j])==1
  const push=(d,k)=>{heap.push([d,k]);let i=heap.length-1;while(i){const u=(i-1)>>1;if(heap[u][0]<=d)break;[heap[u],heap[i]]=[heap[i],heap[u]];i=u}}
  const pop=()=>{const top=heap[0],last=heap.pop();if(heap.length){heap[0]=last;let i=0;for(;;){const l=2*i+1,r=l+1;let m=i;if(l<heap.length&&heap[l][0]<heap[m][0])m=l;if(r<heap.length&&heap[r][0]<heap[m][0])m=r;if(m==i)break;[heap[m],heap[i]]=[heap[i],heap[m]];i=m}}return top}
- dist[from]=0;push(0,from)
+ dist[from]=0;push(far(...xy(from)),from)
  while(heap.length){
- const [d,k]=pop()
- if(d>dist[k])continue
- if(targets.has(k)){const path=[];for(let x=k;x!==from;x=prev[x])path.unshift(x);return path}
- const [x,y]=xy(k)
+ const k=pop()[1]
+ if(done[k])continue
+ done[k]=1
+ if(targets.has(k)){const path=[];for(let x=k;x!==from;x=prev[x])path.push(x);return path.reverse()}
+ const x=k%W,y=(k-x)/W,d=dist[k]
  for(const [dx,dy,c] of STEPS){
  const j=at(x+dx,y+dy)
- if(!sea(j)||dx&&dy&&!(sea(at(x+dx,y))&&sea(at(x,y+dy))))continue
+ if(j<0||done[j]||!open(j)||dx&&dy&&!(open(at(x+dx,y))&&open(at(x,y+dy))))continue
+ if(d+c>=dist[j])continue
  const nd=d+c+(targets.has(j)?0:shore(j)?2.5:0)+(known(j)?0:.1)+(rest.get(j)||0)
- if(nd<dist[j]){dist[j]=nd;prev[j]=k;push(nd,j)}
+ if(nd<dist[j]){dist[j]=nd;prev[j]=k;push(nd+far(x+dx,y+dy),j)}
  }
  }
  return null
@@ -1680,6 +1691,7 @@ function merchant(s){
 }
 
 export function advance(s){
+ fit(s)
  s.tick++
  sailShips(s);merchant(s);produce(s)
  if(s.tick%10==0)think(s)
@@ -1740,9 +1752,12 @@ export function pierAt(s,i,rot=0){
  const [x,y]=xy(i),ways=[[1,0],[0,1],[-1,0],[0,-1]].flatMap(([u,v])=>{const j=at(x+u,y+v);return j>=0&&'.~'.includes(s.t[j])&&s.t[j]!=s.t[i]?[{i:Math.min(i,j),rot:v?1:0}]:[]})
  return ways.length?ways[rot%ways.length]:null
 }
-export const usable=w=>w&&(w.v===VERSION||w.v===3||w.v===2)
+// How large a sea may be: today's side up to sixteen times its area, and as many tiles as it says
+export const LARGEST=640,sized=w=>w.side===undefined||Number.isInteger(w.side)&&w.side>=160&&w.side<=LARGEST&&w.t?.length===w.side**2
+export const usable=w=>w&&(w.v===VERSION&&sized(w)||w.v===3||w.v===2)
 export function migrate(old,seed,o){
  if(!usable(old))return fresh(seed,o)
+ fit(old)
  if(old.v===VERSION)return spread(old)
  const s=grow(old);return spread(old.v===2?wade(s):s)
 }

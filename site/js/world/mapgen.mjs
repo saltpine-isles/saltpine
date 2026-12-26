@@ -1,8 +1,12 @@
 // The world generator: a seed gives an archipelago, always the same one. How many islands, their kinds, sizes, crops,
 // coasts, hills, groves and names all come out of it.
 // (the sea is square so that the camera can turn it: view.mjs)
-export const W=160,H=160
-const N=W*H
+// How large it is belongs to the world (`side`, in tiles; none means CELL). W, H and N say how large the one at hand is,
+// everywhere: whoever turns to another world calls fit(s) in rules.mjs first, which calls span.
+export const CELL=160
+export let W=CELL,H=CELL
+let N=W*H
+export function span(side=CELL){if(side===W)return false;W=H=side;N=W*H;return true}
 export const random=seed=>()=>{seed=(seed+0x6D2B79F5)|0;let t=Math.imul(seed^seed>>>15,1|seed);t=t+Math.imul(t^t>>>7,61|t)^t;return ((t^t>>>14)>>>0)/4294967296}
 
 // Everybody who types the same seed gets the same world, whatever browser or server works it out. So this file must use
@@ -51,25 +55,26 @@ const roomOf=K=>PI*.87*K.rx*K.ry
 // The islands of a world: how many, which kinds, how large and what is on them, each a throw of the bell curve round the
 // middling one. Fixed are only the island people's home, four islands fit for a town, one small coast, not too
 // small, for the trading post (ai.mjs), and that nothing anybody needs is missing.
-function draw(rand,four){
- const n=clamp(Math.round((four?15:19)+(four?1.8:2.4)*bell(rand)),four?10:13,30),names=Object.keys(sorts)
+// home: the square where people begin; the others hold whatever chance brings. area: how many squares of CELL it covers.
+function draw(rand,four,home=true,area=1){
+ const n=clamp(Math.round((four?15:19)+19*(area-1)+(four?1.8:2.4)*area*bell(rand)),four?10:13,30*area),names=Object.keys(sorts)
  const pick=l=>{let v=rand()*l.reduce((t,k)=>t+sorts[k].often,0);return l.find(k=>(v-=sorts[k].often)<0)||l[0]},homes=names.filter(k=>sorts[k].home)
- const kinds=['Lagoon',...Array.from({length:4},()=>pick(homes)),'Small coastal'];while(kinds.length<n)kinds.push(pick(names))
+ const kinds=home?['Lagoon',...Array.from({length:4},()=>pick(homes)),'Small coastal']:[];while(kinds.length<n)kinds.push(pick(names))
  const list=kinds.map((kind,k)=>{
- const S=sorts[kind],m=k?clamp(1+.27*bell(rand),k<5?.95:k<6?1.1:.72,3):clamp(1+.1*bell(rand),.9,1.4),long=clamp(1+.1*bell(rand),.75,1.35),turned=rand()<.5
+ const S=sorts[kind],m=k||!home?clamp(1+.27*bell(rand),!home?.72:k<5?.95:k<6?1.1:.72,3):clamp(1+.1*bell(rand),.9,1.4),long=clamp(1+.1*bell(rand),.75,1.35),turned=rand()<.5
  let rx=S.rx*m*long,ry=S.ry*m/long;if(turned)[rx,ry]=[ry,rx]
  const thin=Math.min(rx,ry),many=(v,w)=>Math.max(1,Math.round(v*m+w*bell(rand)))
- return {kind,m,rx,ry,home:!!S.home,folk:!k,groves:[many(S.groves[0],.7),S.groves[1]*clamp(1+.1*bell(rand),.7,1.4)],hills:[many(S.hills[0],.4),Math.min(thin*.45,S.hills[1]*Math.sqrt(m)*clamp(1+.1*bell(rand),.7,1.4))],
+ return {kind,m,rx,ry,home:!!S.home,folk:home&&!k,groves:[many(S.groves[0],.7),S.groves[1]*clamp(1+.1*bell(rand),.7,1.4)],hills:[many(S.hills[0],.4),Math.min(thin*.45,S.hills[1]*Math.sqrt(m)*clamp(1+.1*bell(rand),.7,1.4))],
  ore:S.ore?Math.max(1,Math.round(S.ore*m+1.2*bell(rand))):0,river:Math.floor(S.river*m+rand()*.9),crops:PRIMARY.filter(c=>rand()<Math.min(.95,(S.crops[c]||0)*Math.max(.8,m)))}
  })
  // what is missing goes where it suits best: the kind it likes, with room, and not too much there already
  const suits=(K,c)=>(sorts[K.kind].crops[c]||.02)*Math.min(2,K.m)/(1+K.crops.length),own=list.filter(K=>!K.folk),best=(l,f)=>l.reduce((a,b)=>f(b)>f(a)?b:a)
  for(const K of list)if(!K.crops.length)K.crops.push(best(PRIMARY,c=>sorts[K.kind].crops[c]||0))
- for(const c of PRIMARY)while(own.filter(K=>K.crops.includes(c)).length<2)best(own.filter(K=>!K.crops.includes(c)),K=>suits(K,c)).crops.push(c)
- while(own.filter(K=>K.ore>=VEIN).length<2){const K=best(own.filter(K=>K.ore<VEIN),K=>K.ore*3+K.hills[0]*K.hills[1]);K.ore=VEIN+1;K.hills[1]=Math.max(K.hills[1],2.2)}
+ if(home)for(const c of PRIMARY)while(own.filter(K=>K.crops.includes(c)).length<2)best(own.filter(K=>!K.crops.includes(c)),K=>suits(K,c)).crops.push(c)
+ if(home)while(own.filter(K=>K.ore>=VEIN).length<2){const K=best(own.filter(K=>K.ore<VEIN),K=>K.ore*3+K.hills[0]*K.hills[1]);K.ore=VEIN+1;K.hills[1]=Math.max(K.hills[1],2.2)}
  for(const K of list)K.crops.sort((a,b)=>PRIMARY.indexOf(a)-PRIMARY.indexOf(b))
  // a third of them, the roomiest of the right kinds, are where newcomers begin; the greatest have room for several
- for(const K of own.filter(K=>K.home).sort((a,b)=>roomOf(b)-roomOf(a)).slice(0,Math.max(4,Math.round(n/3))))K.start=true
+ if(home)for(const K of own.filter(K=>K.home).sort((a,b)=>roomOf(b)-roomOf(a)).slice(0,Math.max(4,Math.round(n/3))))K.start=true
  for(const K of own)if(roomOf(K)>=ROOM){K.shared=true;if(K.home)K.kind='Great'}
  return list
 }
@@ -100,34 +105,46 @@ const gapOf=(a,b)=>{
 // of them are made a little smaller.
 const GAP=8
 const byArea=l=>l.map((_,k)=>k).sort((a,b)=>l[b].rx*l[b].ry-l[a].rx*l[a].ry||a-b)
-function place(rand,list,fixed=[],must=true,scale=1){
+// sq: the square of the sea they lie in, {x, y, c (its side)}; all of it that is left belongs to them
+function place(rand,list,fixed=[],must=true,scale=1,sq={x:0,y:0,c:W}){
  const put=[],size=()=>(.96+rand()*.1)*scale
  for(const k of byArea(list)){
  const p={rx:list[k].rx*size(),ry:list[k].ry*size()}
  let ok=false
  for(let t=0;t<90&&!ok;t++){
  const mx=p.rx*1.15+4,my=p.ry*1.15+4
- p.x=mx+rand()*(W-2*mx);p.y=my+rand()*(H-2*my)
- ok=mx<W/2&&my<H/2&&put.every(q=>!q||gapOf(p,q)>=GAP)&&fixed.every(q=>gapOf(p,q)>=GAP)
+ p.x=sq.x+mx+rand()*(sq.c-2*mx);p.y=sq.y+my+rand()*(sq.c-2*my)
+ ok=mx<sq.c/2&&my<sq.c/2&&put.every(q=>!q||gapOf(p,q)>=GAP)&&fixed.every(q=>gapOf(p,q)>=GAP)
  }
  if(!ok){if(must)return null;continue}
  put[k]=p
  }
  return put
 }
-function scatter(rand,list,fixed){
- for(let tries=1,scale=1;;tries++){const put=place(rand,list,fixed,true,scale);if(put)return put;if(tries%40==0)scale*=.96}
+function scatter(rand,list,fixed,sq){
+ for(let tries=1,scale=1;;tries++){const put=place(rand,list,fixed,true,scale,sq);if(put)return put;if(tries%40==0)scale*=.96}
 }
 
 const sides=i=>[i%W?i-1:-1,i%W<W-1?i+1:-1,i-W,i+W<N?i+W:-1].filter(j=>j>=0)
 const each=(x,y,r,fn)=>{for(let v=Math.max(0,Math.floor(y-r));v<=Math.min(H-1,Math.ceil(y+r));v++)for(let u=Math.max(0,Math.floor(x-r));u<=Math.min(W-1,Math.ceil(x+r));u++)fn(v*W+u,hyp(u-x,v-y))}
-// four: with the big island of four corners in the middle
-export function generate(seed,{four=true}={}){
- const rand=random(seed),pen=random(seed^0x2F6E2B1),used=new Set(),t=Array(N).fill('~'),isle=Array(N).fill(-1)
- const mid=four?{x:W/2+(rand()-.5)*6,y:H/2+(rand()-.5)*6,rx:CORNERS.r+1,ry:CORNERS.r+1}:null
- const list=draw(rand,four),put=scatter(rand,list,mid?[mid]:[]),big=mid?cornered(mid,list.length,t,isle,rand,pen,used):[]
- list.forEach((K,k)=>raise(K,k,put[k],t,isle,rand))
- return {t,isle,isles:[...list.map(K=>island(K,pen,used)),...big],home:resting(t)}
+// four: with the big island of four corners in the middle of the home square. side: how large the sea is, in tiles. It is
+// laid out in squares, each drawn from a seed of its own made of the world's and its place, seen from the home square
+// (0, 0). So a square is the same in a small world and a large one, and none needs to know its neighbors: place keeps
+// islands off its edges. far: how many squares away from home an island lies.
+export function generate(seed,{four=true,side=CELL}={}){
+ span(side)
+ const t=Array(N).fill('~'),isle=Array(N).fill(-1),isles=[],used=new Set(),m=Math.max(1,Math.round(side/CELL)),c=Math.floor(side/m),o=(m-1)>>1,squares=[];let home=0
+ for(let y=0;y<m;y++)for(let x=0;x<m;x++)squares.push([x-o,y-o])
+ squares.sort((a,b)=>Math.max(...a.map(Math.abs))-Math.max(...b.map(Math.abs))||a[1]-b[1]||a[0]-b[0])
+ for(const [x,y] of squares){
+ const far=Math.max(Math.abs(x),Math.abs(y)),own=far?Math.imul(Math.imul(seed^0x51ED27,0x2545F491)^x*0x1F35B5+y*0x5BD1E9,0x27D4EB2F):seed,sq={x:(x+o)*c,y:(y+o)*c,c},rand=random(own),pen=random(own^0x2F6E2B1),k0=isles.length
+ const mid=four&&!far?{x:sq.x+c/2+(rand()-.5)*6,y:sq.y+c/2+(rand()-.5)*6,rx:CORNERS.r+1,ry:CORNERS.r+1}:null
+ const list=draw(rand,!!mid,!far,(c/CELL)*(c/CELL)),put=scatter(rand,list,mid?[mid]:[],sq),big=mid?cornered(mid,k0+list.length,t,isle,rand,pen,used):[]
+ list.forEach((K,k)=>raise(K,k0+k,put[k],t,isle,rand))
+ isles.push(...list.map(K=>({...island(K,pen,used),...(far?{far}:{})})),...big)
+ if(!far)home=resting(t,sq)
+ }
+ return {t,isle,isles,home}
 }
 // new lands in the open water around an older, smaller world (rules.mjs, migrate): the island people's and others, as
 // many as fit. land: the world's t and isle, grown in place; returns the new islands.
@@ -166,17 +183,17 @@ function cornered(c,k0,t,isle,rand,pen,used){
  const deal=quarters.map(q=>[rand(),q]).sort((p,q)=>p[0]-q[0]).map(q=>q[1])
  const four=christened(pen,used,'Four corners')
  const out=deal.map((q,j)=>{
- const s=R*.5,p={x:c.x+(j%2?s:-s),y:c.y+(j>1?s:-s),rx:13,ry:13}
+ const s=R*.5,p={x:c.x+(j%2?s:-s),y:c.y+(j>1?s:-s),rx:13,ry:13,reach:R*1.5}
  dress({start:true,rx:13,groves:[4,2.7],hills:[1,2.4],river:1,ore:q.ore,off:(x,y)=>Math.min(Math.abs(x-X(y)),Math.abs(y-Y(x)))},k0+j,p,t,isle,rand)
  return {name:four+' '+['Northwest','Northeast','Southwest','Southeast'][j],kind:'Four corners',crops:[...q.crops],start:false,four,owner:null,stock:{},sell:{},buy:{},warn:{}}
  })
  for(let i=0;i<N;i++)if(t[i]==':')t[i]='.'
  return out
 }
-// where the trader rests: open water by the western edge, well clear of land
-export function resting(t){
+// where the trader rests: open water by the western edge of the home square, well clear of land
+export function resting(t,sq={x:0,y:0,c:W}){
  const clear=i=>{let ok=t[i]=='~';each(i%W,Math.floor(i/W),4,(j,d)=>{if(d<=4&&t[j]!='~')ok=false});return ok}
- for(let x=4;x<W;x++)for(let y=H/2|0,q=0;q<H-8;q++){const i=(4+(y+q)%(H-8))*W+x;if(clear(i))return i}
+ for(let x=4;x<sq.c;x++)for(let y=sq.c/2|0,q=0;q<sq.c-8;q++){const i=(sq.y+4+(y+q)%(sq.c-8))*W+sq.x+x;if(clear(i))return i}
  return W+1
 }
 // one island of kind K at p, as island number k
@@ -193,7 +210,7 @@ function raise(K,k,p,t,isle,rand){
 }
 // hills, ore, streams and woods on the bare land of island k (':' is ground to be left clear)
 function dress(K,k,p,t,isle,rand){
- const land=isle.flatMap((v,i)=>v===k?[i]:[])
+ const land=[];each(p.x,p.y,p.reach||Math.max(p.rx,p.ry)*1.3+2,i=>{if(isle[i]===k)land.push(i)})
  // how far inland a tile is, for hills
  const coast=i=>{let d=9;each(i%W,Math.floor(i/W),4,(j,e)=>{if(isle[j]!==k&&e<d)d=e});return d}
  // hills and woods of the big island keep off its ridges, so that those read as walls with one gap each

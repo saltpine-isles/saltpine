@@ -10,7 +10,8 @@ import {roof} from '../pages/panes.mjs'
 import {offers} from '../config.mjs'
 import {round,voiceAt,changes} from '../sound/hear.mjs'
 import {loadArt,loadHomes,loadPeople,settled,files,src,quality,setStyle,styles,art,iconURL,crafted as shelf,wearing,bases,artful,halt,awaited} from './looks.mjs'
-const {buildings,goods,tiers,levels,BEACON,SHIP,W,H,xy,near,size}=R
+const {buildings,goods,tiers,levels,BEACON,SHIP,xy,near,size}=R
+let W=R.W,H=R.H // the world's, once it is here (receive)
 const $=id=>document.getElementById(id),sea=$('sea'),map=$('map'),menuEl=$('menu')
 const esc=t=>String(t).replace(/[&<>"]/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[ch]))
 const hues={timber:'#b07a45',stone:'#8a949a',tools:'#7f8f9a',fish:'#5aa8c0',grain:'#d9b24a',flour:'#e8dfc8',bread:'#c08040',cotton:'#f2f0e6',cloth:'#4a7ac0',cane:'#6ab04a',sugar:'#f6f6f6',ore:'#b0583a',iron:'#6a7076',finery:'#c05a9a',wool:'#e6e2d6',woollens:'#a8505a',milk:'#f4f1e4',cheese:'#e8b840',honey:'#e09a28',meat:'#c4574e',pearls:'#dfe6f2',apple:'#d8493a',glass:'#9fdce0',sweet:'#f0d0c0',spirit:'#6fae5a',rum:'#a8502c',brandy:'#e0803a',mead:'#e8b840',food:'#d98a4a',furniture:'#96603a',coin:'#f4c575',settlers:'#c9a36a',townsfolk:'#8ab0c8',merchants:'#d0b0e8'}
@@ -86,6 +87,9 @@ function receive(e){
  if(m.full){
  // the game itself was changed and started again: this page is from before
  if(code&&m.full.code&&m.full.code!==code)return location.reload()
+ // a world of another size: everything here was measured for this one
+ if(s&&s.side!==m.full.side)return location.reload()
+ R.fit(m.full);W=R.W;H=R.H
  code=m.full.code||code;base=m.full;base.t=[...base.t]
  }
  else if(!base||m.seq!==expect)return connect() // missed a message: start over from a full snapshot
@@ -95,12 +99,15 @@ function receive(e){
  if(house.page&&s?.id===base.id){ready=owed=true;return}
  take()
 }
+let chart={} // the terrain as last taken, and which of it has been seen
 function take(late=false){
  owed=false
  loadHomes(base.designs,[...new Set(Object.values(base.b).map(wearing).filter(Boolean))].sort(),base.looks);loadPeople(base.people,base.outfits)
- const a=structuredClone(base)
- a.t=a.t.join('')
- a.seen=Array.from(a.t,ch=>ch!='?')
+ // the long lists are copied by themselves: that is many times quicker, and tells on a big map
+ const {t,isle,...rest}=base,a=structuredClone(rest)
+ a.isle=isle.slice();a.t=t.join('')
+ if(chart.t!==a.t)chart={t:a.t,seen:t.map(ch=>ch!='?')}
+ a.seen=chart.seen
  glide.from={};glide.road={};glide.t=performance.now()
  // the last move of each ship, in tiles; view.mjs works out which way that looks on screen
  const move=(key,at)=>{const o=prevAt[key];if(o!=null&&o!=at){glide.from[key]=o;const [x,y]=xy(o),[u,w]=xy(at);course[key]=[u-x,w-y]}prevAt[key]=at}

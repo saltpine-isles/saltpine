@@ -64,7 +64,7 @@ function found(s,id){
  const land=s.isles.map(()=>0);for(const k of s.isle)if(k>=0)land[k]++
  const near_=new Set(s.ships.flatMap(p=>near(p.at,5).map(j=>s.isle[j]).filter(k=>k>=0))),fit=T.home(s)
  const free=s.isles.map((_,k)=>k).filter(k=>!s.isles[k].owner&&!s.isles[k].four&&!near_.has(k)&&land[k]>(T.shift?150:40)&&(fit(s.isles[k])||T.fallback&&!s.isles[k].folk))
- .sort((a,b)=>fit(s.isles[b])-fit(s.isles[a])||Math.min(land[b],SNUG)-Math.min(land[a],SNUG)||land[a]-land[b])
+ .sort((a,b)=>fit(s.isles[b])-fit(s.isles[a])||(s.isles[a].far||0)-(s.isles[b].far||0)||Math.min(land[b],SNUG)-Math.min(land[a],SNUG)||land[a]-land[b])
  for(const k of free){
  const at=survey(s,k,T);if(!at)continue
  const name=T.names[((s.seed||s.tick||0)+(T.shift||0))%T.names.length]

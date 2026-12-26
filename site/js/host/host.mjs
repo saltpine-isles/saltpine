@@ -5,7 +5,7 @@
 // ask({method, path, body}) → {status, type, body}: the paths are the switch at the end of this file.
 // A client is {say(event, text), from}: event is null for a snapshot or 'walk'; from tells people apart (counting tabs of
 // one browser once).
-import {buildings,act,newLook,derive,advance,migrate,fresh,usable,footprint,N,VERSION} from '../world/rules.mjs'
+import {buildings,act,newLook,derive,advance,migrate,fresh,usable,footprint,fit,N,VERSION} from '../world/rules.mjs'
 import {sow} from '../world/mapgen.mjs'
 import {Store} from './store.mjs'
 import {diff} from '../world/sync.mjs'
@@ -57,6 +57,9 @@ export function launder(text){
  if(typeof text!='string'||text.length>BIG)throw Error('That file is too large for a world')
  let w;try{w=JSON.parse(text)}catch{throw Error(NOT)}
  if(!w||Array.isArray(w)||typeof w!='object'||!usable(w))throw Error('That file is not a world this Saltpine can read')
+ // larger seas are not offered yet, and would weigh on a small server
+ if(w.side!==undefined)throw Error('That world is larger than this Saltpine takes from files')
+ fit(w)
  for(const c of Object.values(w.co||{}))if(c&&typeof c=='object')for(const k of ['plan','lines','quest','no'])delete c[k] // what computer companies jot down: they think again
  w=disarm(w);try{shapely(w)}catch{throw Error(NOT)}
  for(const c of Object.values(w.co||{})){if(!/^#[0-9a-f]{3,8}$/i.test(c?.color))throw Error(NOT);c.name=String(c.name||'Company').slice(0,24)}
@@ -104,18 +107,17 @@ export class Host{
  // when anyone comes or leaves and once a minute; in between, only what changed since the last message (sync.mjs).
  // Terrain goes out as an array of tiles, so a cleared forest is a few changes and not the whole map.
  snapshot(){
-  const s=this.s,seen=s.seen,known=o=>Object.fromEntries(Object.entries(o||{}).filter(([i])=>seen[i]))
-  return JSON.parse(JSON.stringify({...s,code:this.code,seen:undefined,seed:undefined,sown:undefined,home:undefined,late:undefined,
+  // the map is only numbers and letters: a copy will do, and spares it the way through text twice a second
+  const s=fit(this.s),seen=s.seen,t=s.t.map((v,i)=>seen[i]?v:'?'),isle=s.isle.map((v,i)=>seen[i]?v:-1),known=o=>Object.fromEntries(Object.entries(o||{}).filter(([i])=>seen[i]))
+  return {...JSON.parse(JSON.stringify({...s,code:this.code,seen:undefined,t:undefined,isle:undefined,seed:undefined,sown:undefined,home:undefined,late:undefined,
    co:Object.fromEntries(Object.entries(s.co).map(([id,c])=>[id,c.ai?{...c,...Object.fromEntries(['plan','called','quest','no','lines','looks','lacks'].map(k=>[k,undefined]))}:c])),
    // what stands, is planted or sails out of everyone's sight stays unknown too
    b:Object.fromEntries(Object.entries(s.b).filter(([a,o])=>footprint(+a,o.n,o.rot).some(j=>seen[j]))),roads:known(s.roads),young:known(s.young),
    ships:s.ships.map(p=>seen[p.at]?{...p,path:p.owner in s.co&&s.co[p.owner].ai?[]:p.path}:{...p,hidden:true,at:s.home,path:[],cargo:{},goal:null,st:'Out of sight'}),
-   t:s.t.map((v,i)=>seen[i]?v:'?'),
-   isle:s.isle.map((v,i)=>seen[i]?v:-1),
    ...(big=>big?{big,bigFree:s.isles.filter(I=>I.four&&!I.owner).length}:{})(s.isles.find(I=>I.four)?.four),
    merchant:seen[s.merchant.at]?{at:s.merchant.at,cargo:s.merchant.cargo||{},st:s.merchant.st}:null,
    ...(s.brands?{brands:Object.fromEntries(Object.entries(s.brands).filter(([g])=>s.isle.some((v,i)=>v===+g.slice(6)&&seen[i])))}:{}),
-   designs:this.homes.n,looks:this.homes.slots,people:this.persons.n,outfits:this.persons.slots,online:new Set([...this.clients].map(c=>c.from)).size}))
+   designs:this.homes.n,looks:this.homes.slots,people:this.persons.n,outfits:this.persons.slots,online:new Set([...this.clients].map(c=>c.from)).size})),t,isle}
  }
  send(full=false){
   const now=this.snapshot()
@@ -185,6 +187,7 @@ export class Host{
  // --- what pages ask ---------------------------------------------------------------------------------------------------
  ask({method='GET',path,body=''}){
   try{
+   fit(this.s) // a world from a file may have been looked at in between
    if(method=='POST'){
     const c=JSON.parse(body)??{};if(path=='act'||path=='world')c.who=typeof c.who=='string'?c.who.slice(0,12):null // a company (on a walk it is a person)
     if(path=='act')return json(this.order(c))

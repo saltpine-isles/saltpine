@@ -3,7 +3,7 @@
 // A second section checks the multiplayer rules: ownership, trade between companies, the shared beacon.
 // Run: node test.mjs   (-q hides the build log). ONLY=fields, hills, realm, rules, looks or ai runs one part, so the
 // four can run side by side. All play one kept world (testworld.mjs); tools/soak.mjs plays drawn ones.
-import {compare,traderPays,charm,hullOf,waterside,heldBack,uses,needless,surplus,purse,KIT,kitPort,giveable,foot,haulage,output,standing,reckoned,efficiency,strained,gradeAt,ROADS,spirits,wares,brandOf,relish,cellar,cargoRoom,join,islands,advance,act,canBuild,derive,census,dockedAt,route,near,side,xy,W,H,N,buildings,footprint,MINUTE,finance,BEACON,size,tiers,levels,suggestOrders,rates,suggestRoutes,quality,claims,coastal,docks,migrate,average,pierAt,fieldsFor,TRADER,costOf,canUpgrade,planRoad,box,capOf,dishes,cheer,mood,goodwill,open as mayJoin,foods,GROW,goods,priceAt,traderAsks,settleIn,trail} from '../site/js/world/rules.mjs'
+import {compare,traderPays,charm,hullOf,waterside,heldBack,uses,needless,surplus,purse,KIT,kitPort,giveable,foot,haulage,output,standing,reckoned,efficiency,strained,gradeAt,ROADS,spirits,wares,brandOf,relish,cellar,cargoRoom,join,islands,advance,act,canBuild,derive,census,dockedAt,route,near,side,xy,W,H,N,buildings,footprint,MINUTE,finance,BEACON,size,tiers,levels,suggestOrders,rates,suggestRoutes,quality,claims,usable,fit,coastal,docks,migrate,average,pierAt,fieldsFor,TRADER,costOf,canUpgrade,planRoad,box,capOf,dishes,cheer,mood,goodwill,open as mayJoin,foods,GROW,goods,priceAt,traderAsks,settleIn,trail} from '../site/js/world/rules.mjs'
 import {fresh} from './testworld.mjs' // always the same chart; worlds that people start are drawn: `drawn`
 import {fresh as drawn} from '../site/js/world/rules.mjs'
 import {sow,PRIMARY,VEIN,GEN} from '../site/js/world/mapgen.mjs'
@@ -941,6 +941,21 @@ console.log('Multiplayer rules ok')
  {const g=sow({seed:'korg'}),w=drawn(g.seed,g);assert.deepEqual(w.sown,{word:'korg',four:true,gen:GEN});assert.ok(!drawn(3).sown)}
  // whoever asks for a village gets one, wherever that is
  for(const seed of [1034035974,1749160222,680695658,11,12,13,14,15]){const w=drawn(seed);for(const name of ['Ann','Bob']){const id=act(w,{kind:'join',name,village:true}),n=Object.values(w.b).map(b=>b.n);assert.ok(w.co[id].guide,'no village on seed '+seed);const at=w.ships.find(p=>p.owner===id).at;assert.ok(w.seen[at]&&near(at,6).some(i=>w.isles[w.isle[i]]?.owner===id),'the boat lies elsewhere')}}
+ // larger seas: today's map lies in the corner of them, tile for tile, and the rest keeps the same rules
+ {
+ const g=sow({seed:'korg'}),small=drawn(g.seed,g),big=drawn(g.seed,{...g,side:320}),names=big.isles.map(I=>I.name)
+ assert.equal(big.side,320);assert.equal(N,320*320);assert.equal(small.side,undefined);assert.ok(big.isles.length>small.isles.length*3);assert.equal(new Set(names).size,names.length)
+ for(let i=0;i<160*160;i++)assert.equal(big.t[i%160+(i/160|0)*320],small.t[i])
+ for(let i=0;i<N;i++)if(big.isle[i]>=0&&side(i).some(j=>big.t[j]=='~'))assert.ok(!near(i,5.9).some(j=>big.isle[j]>=0&&big.isle[j]!==big.isle[i]&&!(big.isles[big.isle[j]].four&&big.isles[big.isle[i]].four)),'islands nearly touch')
+ // a company starts near the middle of things, not far out; and worlds of two sizes run side by side
+ const id=act(big,{kind:'join',name:'Ann',village:true}),at=big.ships.find(p=>p.owner===id).at;assert.ok(!big.isles.find(I=>I.owner===id)?.far)
+ act(small,{kind:'join',name:'Bob'});assert.equal(N,160*160);advance(big);assert.equal(N,320*320);advance(small);assert.equal(N,160*160)
+ // the way across is as short as looking everywhere would find
+ fit(big);big.seen.fill(true);const goal=big.isle.lastIndexOf(big.isles.findIndex(I=>I.far)),to=new Set(near(goal,4).filter(j=>big.t[j]=='~')),path=route(big,at,to,true);assert.ok(path?.length&&to.has(path.at(-1)))
+ for(const bad of [0,-160,1e6,160.5,'320',null,{}])assert.ok(!usable({...small,side:bad}),'side '+JSON.stringify(bad))
+ assert.ok(usable(small)&&usable(big)&&!usable({...big,side:300}))
+ fit(small)
+ }
  console.log('Worlds ok')
 }
 

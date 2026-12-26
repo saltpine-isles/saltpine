@@ -351,17 +351,18 @@ function paint(canvas,s,v,t,o){
  }
 }
 // minimap colours; the corner map stays north up whichever way the camera looks
+const chart=globalThis.document?.createElement('canvas'),SEEN={'~':'#2a6f82',T:'#4f8f58','^':'#8a9290','*':'#8a9290','=':'#4fa9c4','.':'#b9c476'}
+// a color as the picture's memory holds it
+const inks=new Map(),ink=x=>{let v=inks.get(x);if(v==null){const g=chart.getContext('2d',{willReadFrequently:true});g.fillStyle=x;g.fillRect(0,0,1,1);const d=g.getImageData(0,0,1,1).data;inks.set(x,v=(255<<24|d[2]<<16|d[1]<<8|d[0])>>>0)}return v}
 export function minimap(canvas,s,v){
  const g=canvas.getContext('2d'),k=canvas.width/W
  g.setTransform(1,0,0,1,0,0) // the corner close-up leaves a device-pixel scale behind
  g.fillStyle='#0d2129';g.fillRect(0,0,canvas.width,canvas.height)
- const D=derive(s)
- for(let i=0;i<N;i++){
- const t=s.t[i];if(t=='?')continue
- const own=s.co[s.isles[s.isle[i]]?.owner]
- g.fillStyle=D.occ[i]>=0||s.roads[i]?(own?.color||'#ffab56'):{'~':'#2a6f82',T:'#4f8f58','^':'#8a9290','*':'#8a9290','=':'#4fa9c4'}[t]||'#b9c476'
- g.fillRect(i%W*k,Math.floor(i/W)*k,k+.4,k+.4)
- }
+ // a dot for each tile, as one picture: a rectangle each took seconds on a large map
+ if(chart.width!=W||chart.height!=H){chart.width=W;chart.height=H}
+ const D=derive(s),bare=ink('#ffab56'),own=s.isles.map(I=>ink(s.co[I.owner]?.color||'#ffab56')),land=Object.fromEntries(Object.entries(SEEN).map(([t,x])=>[t,ink(x)])),pic=new ImageData(W,H),dots=new Uint32Array(pic.data.buffer),T=s.t
+ for(let i=0;i<N;i++){const t=T[i];if(t!='?')dots[i]=D.occ[i]>=0||s.roads[i]?own[s.isle[i]]??bare:land[t]}
+ chart.getContext('2d').putImageData(pic,0,0);g.imageSmoothingEnabled=k<1;g.drawImage(chart,0,0,canvas.width,canvas.height)
  for(const p of s.ships){if(p.hidden)continue;g.fillStyle=s.co[p.owner]?.color||'#fff';const [x,y]=xy(p.at);g.fillRect(x*k-1.5,y*k-1.5,4,4)}
  // where the camera is, and which way is up on the board
  g.strokeStyle='#fffb';g.lineWidth=1.5;const X=v.x*k,Y=v.y*k,a=v.flat?-Math.PI/2:-Math.PI*3/4,up_=a-(v.turn||0)*Math.PI/2

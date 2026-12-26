@@ -7,11 +7,12 @@ export function diff(a,b,path=[],ops=[]){
  if(a===b)return ops
  const oa=a!==null&&typeof a=='object',ob=b!==null&&typeof b=='object',arr=Array.isArray(a)
  if(oa&&ob&&arr==Array.isArray(b)&&(!arr||a.length==b.length)){
+ if(arr){for(let k=0;k<b.length;k++)if(a[k]!==b[k])diff(a[k],b[k],[...path,k],ops);return ops} // most of it is the map, hardly ever changed
  for(const k in b){
  if(!(k in a))ops.push([[...path,k],b[k]])
  else if(a[k]!==b[k])diff(a[k],b[k],[...path,k],ops)
  }
- if(!arr)for(const k in a)if(!(k in b))ops.push([[...path,k]])
+ for(const k in a)if(!(k in b))ops.push([[...path,k]])
  return ops
  }
  ops.push([path,b])

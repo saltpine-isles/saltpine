@@ -6,6 +6,7 @@
 // A client is {say(event, text), from}: event is null for a snapshot or 'walk'; from tells people apart (counting tabs of
 // one browser once).
 import {buildings,act,newLook,derive,advance,migrate,fresh,usable,footprint,N,VERSION} from '../world/rules.mjs'
+import {sow} from '../world/mapgen.mjs'
 import {Store} from './store.mjs'
 import {diff} from '../world/sync.mjs'
 import {shelf,Clash} from './shelf.mjs'
@@ -14,7 +15,6 @@ import {build} from '../config.mjs'
 
 const KEEP=3 // autosaves, besides the newest of every other world
 export const BIG=8e6 // characters in a world somebody brings along
-const newSeed=()=>Math.floor(Math.random()*2**31)
 const newId=()=>'w'+Date.now().toString(36)+Math.random().toString(36).slice(2,6)
 const slug=n=>String(n||'').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'').slice(0,40)||'world'
 const named=w=>{w.id??=newId();w.name??='First archipelago';return w}
@@ -25,7 +25,7 @@ const json=(o,status=200)=>({status,type:'application/json',body:JSON.stringify(
 // The pages put a world's values into their HTML, so what a file may hold is said here and nothing else gets in. Text with
 // spaces lives in a few known places (FREE) and loses whatever could be markup. Every other text becomes one plain word,
 // which can do no harm even where a number was expected. `disarm` does that; `launder` also sees that the world runs.
-const FREE=/^\/(name|big|isles\/\d+\/(name|kind|four)|co\/\w+\/name|ships\/\d+\/(name|st)|b\/\d+\/st|merchant\/st|log\/\d+\/m|brands\/\w+(\/\w+)?)$/
+const FREE=/^\/(name|big|sown\/word|isles\/\d+\/(name|kind|four)|co\/\w+\/name|ships\/\d+\/(name|st)|b\/\d+\/st|merchant\/st|log\/\d+\/m|brands\/\w+(\/\w+)?)$/
 const NOT='That file is not a Saltpine world'
 export function disarm(o,path='',deep=0){
  if(deep>12)throw Error(NOT)
@@ -42,7 +42,7 @@ export function shapely(w){
  const is=(ok,v)=>{if(!ok(v))throw Error(NOT)},num=v=>typeof v=='number',whole=v=>Number.isInteger(v)&&v>=0,upto=n=>v=>whole(v)&&v<n,or=ok=>v=>v==null||ok(v),bool=v=>typeof v=='boolean'||v===1||v===0,text=v=>typeof v=='string',map=v=>!!v&&typeof v=='object'&&!Array.isArray(v),list=ok=>v=>Array.isArray(v)&&v.every(ok)
  const amounts=v=>map(v)&&Object.values(v).every(num),size=w.t?.length,tile=upto(size),books=ok=>v=>map(v)&&Object.values(v).every(x=>x==null||ok(x)||map(x)&&Object.values(x).every(ok)),who=v=>text(v)&&Object.hasOwn(w.co,v),tiles=(v,ok)=>map(v)&&Object.entries(v).every(([k,x])=>tile(+k)&&ok(x))
  const all=(o,m)=>{is(map,o);for(const [k,ok] of Object.entries(m))if(!ok(o[k]))throw Error(NOT,{cause:k})}
- all(w,{v:num,tick:whole,ver:or(num),seed:or(num),home:or(tile),won:or(bool),co:map,b:map,roads:v=>tiles(v,x=>x===true||whole(x)),young:or(v=>tiles(v,num)),isle:list(v=>Number.isInteger(v)&&v>=-1&&v<w.isles.length),t:list(v=>text(v)&&v.length==1),seen:list(v=>typeof v=='boolean'||v==null),isles:Array.isArray,ships:Array.isArray,merchant:map,log:or(Array.isArray),pins:or(list(text)),brands:or(map),rivals:or(upto(4)),name:or(text)})
+ all(w,{v:num,tick:whole,ver:or(num),seed:or(num),sown:or(v=>map(v)&&text(v.word)&&/^[\p{L}\p{N}\p{Cs} -]{1,24}$/u.test(v.word)&&bool(v.four)&&num(v.gen)),home:or(tile),won:or(bool),co:map,b:map,roads:v=>tiles(v,x=>x===true||whole(x)),young:or(v=>tiles(v,num)),isle:list(v=>Number.isInteger(v)&&v>=-1&&v<w.isles.length),t:list(v=>text(v)&&v.length==1),seen:list(v=>typeof v=='boolean'||v==null),isles:Array.isArray,ships:Array.isArray,merchant:map,log:or(Array.isArray),pins:or(list(text)),brands:or(map),rivals:or(upto(4)),name:or(text)})
  if(w.isle.length!=size||w.seen.length!=size)throw Error(NOT)
  for(const c of Object.values(w.co))all(c,{name:text,color:text,coin:num,level:upto(9),style:or(text),fin:or(books(num)),keep:or(num),help:or(num),guide:or(g=>map(g)&&upto(w.isles.length)(g.k)&&or(tile)(g.loose)&&Array.isArray(g.market)&&g.market.length==2&&tile(g.market[0])&&upto(4)(g.market[1])&&tile(g.at)&&whole(g.houses)&&whole(g.food)&&num(g.till))})
  for(const I of w.isles)all(I,{name:text,owner:or(who),stock:amounts,crops:or(list(text)),kind:or(text),of:or(upto(w.isles.length)),sell:or(amounts),buy:or(amounts),tag:or(map),mood:or(map),hist:or(books(list(num))),warn:or(amounts),held:or(bool)})
@@ -82,7 +82,7 @@ export class Host{
   if(old?.v>VERSION)throw Error('This page is older than your saved world. Reload it, or try again in ten minutes')
   if(old&&old.v!==VERSION){store.put('autosave/version-'+(old.v||1)+'-'+Date.now(),old);log('Kept a copy of the version '+(old.v||1)+' world')}
   // a world that cannot be opened is set aside, so that the game still starts
-  if(old)try{this.s=named(migrate(old,newSeed()));derive(this.s)}catch(e){log('Could not open the world: '+e.message);this.s=null;store.put('autosave/set-aside-'+Date.now(),old)}
+  if(old)try{const g=sow();this.s=named(migrate(old,g.seed,g));derive(this.s)}catch(e){log('Could not open the world: '+e.message);this.s=null;store.put('autosave/set-aside-'+Date.now(),old)}
   this.s??=this.begin({name:'First archipelago'})
   this.autoTick=this.s.tick // a restart alone is nothing new to save
   // what people make belongs to no world: loading or starting one leaves it alone
@@ -105,7 +105,7 @@ export class Host{
  // Terrain goes out as an array of tiles, so a cleared forest is a few changes and not the whole map.
  snapshot(){
   const s=this.s,seen=s.seen,known=o=>Object.fromEntries(Object.entries(o||{}).filter(([i])=>seen[i]))
-  return JSON.parse(JSON.stringify({...s,code:this.code,seen:undefined,seed:undefined,home:undefined,late:undefined,
+  return JSON.parse(JSON.stringify({...s,code:this.code,seen:undefined,seed:undefined,sown:undefined,home:undefined,late:undefined,
    co:Object.fromEntries(Object.entries(s.co).map(([id,c])=>[id,c.ai?{...c,...Object.fromEntries(['plan','called','quest','no','lines','looks','lacks'].map(k=>[k,undefined]))}:c])),
    // what stands, is planted or sails out of everyone's sight stays unknown too
    b:Object.fromEntries(Object.entries(s.b).filter(([a,o])=>footprint(+a,o.n,o.rot).some(j=>seen[j]))),roads:known(s.roads),young:known(s.young),
@@ -129,14 +129,14 @@ export class Host{
  // --- worlds: the one being played, named saves and autosaves ------------------------------------------------------
  // An autosave is made every hour and before every load or new world, so no button loses one. A world carries an id
  // (browsers remember their company per world) and a name.
- begin({name,rivals,pace,folk}={}){
-  const s=fresh(newSeed());s.rivals=Number.isInteger(rivals)&&rivals>=0&&rivals<=3?rivals:1;if(!s.rivals)s.noai=true;if(pace===true)s.pace=true;if(folk===false)s.nofolk=true
+ begin({name,rivals,pace,folk,seed,four}={}){
+  const g=sow({seed,four}),s=fresh(g.seed,g);s.rivals=Number.isInteger(rivals)&&rivals>=0&&rivals<=3?rivals:1;if(!s.rivals)s.noai=true;if(pace===true)s.pace=true;if(folk===false)s.nofolk=true
   s.id=newId();s.name=name||'Archipelago '+new Date().toISOString().slice(0,10);return s
  }
  autosave(why){this.store.put('autosave/'+slug(this.s.name)+'-'+new Date().toISOString().slice(0,16).replace(/[-:]/g,'').replace('T','-')+(why?'-'+why:''),this.s);this.prune()}
  prune(){const seen=new Set();this.list('autosave').forEach((w,n)=>{if(n>=KEEP&&seen.has(w.id))this.store.del(w.file);seen.add(w.id)})}
  summary(w,file,when){
-  return {file,id:w.id||'w0',name:w.name||'First archipelago',ok:!!usable(w),tick:w.tick||0,won:!!w.won,when,
+  return {file,...(w.sown?{sown:w.sown}:{}),id:w.id||'w0',name:w.name||'First archipelago',ok:!!usable(w),tick:w.tick||0,won:!!w.won,when,
    companies:Object.values(w.co||{}).map(c=>({name:c.name,color:c.color})),pop:Object.values(w.b||{}).reduce((a,o)=>a+(o.pop||0),0)}
  }
  list(dir){return this.store.names(dir+'/').flatMap(f=>{const w=this.store.get(f);return w?[this.summary(w,f,this.store.when(f))]:[]}).sort((a,b)=>b.when-a.when)}

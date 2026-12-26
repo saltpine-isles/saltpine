@@ -1,132 +1,170 @@
-// The world generator: every world gets its own archipelago from a seed. The mix of islands is
-// fixed, so each world can be won, but where they lie, their coasts, hills, groves and names change.
+// The world generator: a seed gives an archipelago, always the same one. How many islands, their kinds, sizes, crops,
+// coasts, hills, groves and names all come out of it.
 // (the sea is square so that the camera can turn it: view.mjs)
 export const W=160,H=160
 const N=W*H
 export const random=seed=>()=>{seed=(seed+0x6D2B79F5)|0;let t=Math.imul(seed^seed>>>15,1|seed);t=t+Math.imul(t^t>>>7,61|t)^t;return ((t^t>>>14)>>>0)/4294967296}
 
-// rx, ry: half the island's width and height in tiles; groves and hills: [how many, radius];
-// crops: what its farms and pastures can raise (see the two ways up in rules.mjs); river: streams
-// from the hills to the sea; shared: several companies may settle it from the start; folk: the
-// island people's home (ai.mjs). The first eight are the ones a company needs to win. In their middle lies one more,
-// the big island of four corners (cornered, below).
-const kinds=[
- {kind:'Temperate',rx:15.4,ry:12,groves:[4,2.7],hills:[2,3],ore:0,river:1,crops:['grain','meat','apple'],start:true},
- {kind:'Small coastal',rx:8,ry:6.8,groves:[2,1.8],hills:[1,1.5],ore:0,crops:['wool'],start:true},
- {kind:'Tropical',rx:11.4,ry:8.4,groves:[3,2.1],hills:[1,2],ore:0,crops:['cotton','cane']},
- {kind:'Mountainous',rx:11.6,ry:10,groves:[2,2],hills:[3,3.7],ore:8,crops:['milk']},
- {kind:'Fertile',rx:12.6,ry:7.8,groves:[2,2.2],hills:[1,1.8],ore:0,river:1,crops:['grain','cotton','wool','meat','apple']},
- {kind:'Volcanic',rx:7,ry:6.6,groves:[1,1.6],hills:[1,3.2],ore:3,crops:['cane','milk']},
- {kind:'Wooded',rx:8.8,ry:10.6,groves:[5,2.6],hills:[1,2.5],ore:2,river:1,crops:['wool'],start:true},
- {kind:'Temperate',rx:14.4,ry:11,groves:[4,2.7],hills:[2,2.9],ore:0,river:1,crops:['milk','meat'],start:true},
- {kind:'Great',rx:20,ry:15,groves:[6,3],hills:[3,3.6],ore:5,river:2,crops:['grain','meat','wool','milk','apple'],shared:true},
- {kind:'Lagoon',rx:12.6,ry:9.6,groves:[4,2.1],hills:[1,2.6],ore:0,river:1,crops:['cane','cotton','meat'],folk:true},
- {kind:'Fertile',rx:11.4,ry:8,groves:[2,2.2],hills:[1,2],ore:0,river:1,crops:['grain','wool','meat','apple']},
- {kind:'Tropical',rx:10.4,ry:8,groves:[3,2.1],hills:[1,2],ore:0,crops:['cotton','cane']},
- {kind:'Wooded',rx:9.6,ry:9,groves:[5,2.6],hills:[1,2.4],ore:2,river:1,crops:['wool','milk'],start:true},
- {kind:'Mountainous',rx:9.4,ry:9,groves:[2,1.9],hills:[2,3.7],ore:6,crops:['milk']},
- {kind:'Small coastal',rx:7.4,ry:6.4,groves:[2,1.8],hills:[1,1.4],ore:0,crops:['wool']}
-]
-// original place names, a list per kind of island; a world draws without repeats
-const names={
- Temperate:['Pinehaven','Thornbay','Larkholm','Ashmere','Rowanstead','Hazelwick','Brackenfold','Elderby','Mossgrave','Fennimoor','Quillhaven','Applecross Reach','Harrowmead','Dovemantle','Linden Rest','Wickerfield','Marlowe Green','Oatlyn','Sorrelby','Tansy Hill'],
- 'Small coastal':['Gullrock','Ternskerry','Cockle Isle','Puffin Knoll','Saltwick','Limpet Rest','Driftholm','Kittiwake','Spindle Key','Foamhead','Netherstrand','Whelk Rock','Sandlark','Barnacle End','Curlew Spit'],
- Tropical:['Sunreach','Palmyra Sound','Coralhithe','Mangolee','Parrotfall','Amberlagoon','Tamarind Cay','Hibisca','Goldensand','Lantana','Cocoa Strand','Papayal','Seagrape','Calabash Isle','Orchid Shoal'],
- Mountainous:['Ironcrag','Stonewether','Greyspire','Highfell','Ravenscar','Cairnmoor','Eaglestair','Craghold','Ramshorn','Slatepeak','Windhollow Tor','Goatfell Steep','Anvilhead','Frostshoulder','Thunderlaw'],
- Fertile:['Barleyholm','Honeymead','Goldenacre','Plentywell','Orchardby','Meadowmere','Harvestide','Sweetfurrow','Clovermarsh','Butterfield Isle','Ploughshare','Cornucroft','Wheatear','Tillerby','Greengage'],
- Volcanic:['Emberkey','Cinderhead','Ashen Crown','Smoulder Isle','Obsidian Rest','Kettlefire','Scorchrock','Blackglass','Furnace Key','Pumice Bay','Sulphur Tooth','Hearthstone Isle'],
+// Everybody who types the same seed gets the same world, whatever browser or server works it out. So this file must use
+// nothing that machines may round differently: only + - * / and Math.sqrt, and these instead of Math.sin, atan2 and
+// hypot. test.mjs looks for others, and pins a few worlds. A change here changes what every seed gives: raise GEN then.
+export const GEN=1
+const PI=3.141592653589793,TAU=2*PI
+const hyp=(a,b)=>Math.sqrt(a*a+b*b)
+function sin(x){x-=TAU*Math.round(x/TAU);if(x>PI/2)x=PI-x;if(x<-PI/2)x=-PI-x;const q=x*x;let t=x,r=x;for(let n=2;n<18;n+=2){t*=-q/(n*(n+1));r+=t}return r}
+function atan2(y,x){
+ const a=Math.abs(x),b=Math.abs(y);if(!a&&!b)return 0
+ let t=a>b?b/a:a/b;t/=1+Math.sqrt(1+t*t);t/=1+Math.sqrt(1+t*t) // a quarter of the angle, small enough for a short series
+ const q=t*t;let r=0;for(let n=19;n>0;n-=2)r=1/n-q*r
+ r*=4*t;if(a<=b)r=PI/2-r;if(x<0)r=PI-r;return y<0?-r:r
+}
+// a throw of the bell curve: mostly within 1 of nought, one in twenty beyond 2, one in several hundred beyond 3, never past 6
+const bell=rand=>{let v=-6;for(let k=0;k<12;k++)v+=rand();return v}
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v))
+
+// What somebody asked for when starting a world: a seed (a number, or any words) and whether the big island of four
+// corners lies in its middle. Anything else, or nothing, gives a number out of the hat. word: the seed to pass on.
+export function sow({seed,four}={}){
+ const word=typeof seed=='string'||typeof seed=='number'?String(seed).normalize('NFC').toLowerCase().replace(/[^\p{L}\p{N} -]/gu,'').replace(/\s+/g,' ').trim().slice(0,24):''
+ const w=word||String(Math.floor(Math.random()*1e6))
+ let n=0;if(/^\d{1,9}$/.test(w))n=+w;else{n=2166136261;for(const c of w)n=Math.imul(n^c.codePointAt(0),16777619);n=(n>>>0)%2147483648}
+ return {seed:n,word:w,four:four!==false}
+}
+
+// The kinds of islands. often: how often one is drawn; rx, ry: half its width and height in tiles when it is of the
+// middling size; groves and hills: [how many, radius]; river: how many streams from the hills to the sea; crops: how
+// likely its farms and pastures can raise each (see the two ways up in rules.mjs); home: a place to begin a town.
+const sorts={
+ Temperate:{often:24,rx:14,ry:11,groves:[4,2.6],hills:[2,2.8],ore:0,river:1,home:true,crops:{grain:.6,meat:.6,apple:.45,milk:.4,wool:.2}},
+ Fertile:{often:15,rx:12.2,ry:8.6,groves:[2,2.2],hills:[1,1.9],ore:0,river:1,home:true,crops:{grain:.8,meat:.7,apple:.6,wool:.5,cotton:.4}},
+ Wooded:{often:16,rx:9.4,ry:9.8,groves:[5,2.6],hills:[1,2.5],ore:2,river:.8,home:true,crops:{wool:.85,milk:.4,apple:.15}},
+ 'Small coastal':{often:14,rx:7.7,ry:6.6,groves:[2,1.8],hills:[1,1.45],ore:0,river:0,crops:{wool:.8,meat:.2}},
+ Tropical:{often:15,rx:10.9,ry:8.2,groves:[3,2.1],hills:[1,2],ore:0,river:.2,crops:{cotton:.85,cane:.85}},
+ Mountainous:{often:13,rx:10.6,ry:9.5,groves:[2,2],hills:[3,3.6],ore:7,river:0,crops:{milk:.85,wool:.2}},
+ Volcanic:{often:6,rx:7.4,ry:6.8,groves:[1,1.6],hills:[1,3.2],ore:3,river:0,crops:{cane:.7,milk:.6}},
+ Lagoon:{often:0,rx:12.6,ry:9.6,groves:[4,2.1],hills:[1,2.6],ore:0,river:1,crops:{cane:.9,cotton:.9,meat:.9}}
+}
+// what every world has on at least two islands, wherever they lie, not counting the island people's and the four corners
+export const PRIMARY=['grain','meat','apple','wool','cotton','cane','milk'],VEIN=3
+export const ROOM=700 // land for several companies: such an island is shared
+const roomOf=K=>PI*.87*K.rx*K.ry
+// The islands of a world: how many, which kinds, how large and what is on them, each a throw of the bell curve round the
+// middling one. Fixed are only the island people's home, four islands fit for a town, one small coast, not too
+// small, for the trading post (ai.mjs), and that nothing anybody needs is missing.
+function draw(rand,four){
+ const n=clamp(Math.round((four?15:19)+(four?1.8:2.4)*bell(rand)),four?10:13,30),names=Object.keys(sorts)
+ const pick=l=>{let v=rand()*l.reduce((t,k)=>t+sorts[k].often,0);return l.find(k=>(v-=sorts[k].often)<0)||l[0]},homes=names.filter(k=>sorts[k].home)
+ const kinds=['Lagoon',...Array.from({length:4},()=>pick(homes)),'Small coastal'];while(kinds.length<n)kinds.push(pick(names))
+ const list=kinds.map((kind,k)=>{
+ const S=sorts[kind],m=k?clamp(1+.27*bell(rand),k<5?.95:k<6?1.1:.72,3):clamp(1+.1*bell(rand),.9,1.4),long=clamp(1+.1*bell(rand),.75,1.35),turned=rand()<.5
+ let rx=S.rx*m*long,ry=S.ry*m/long;if(turned)[rx,ry]=[ry,rx]
+ const thin=Math.min(rx,ry),many=(v,w)=>Math.max(1,Math.round(v*m+w*bell(rand)))
+ return {kind,m,rx,ry,home:!!S.home,folk:!k,groves:[many(S.groves[0],.7),S.groves[1]*clamp(1+.1*bell(rand),.7,1.4)],hills:[many(S.hills[0],.4),Math.min(thin*.45,S.hills[1]*Math.sqrt(m)*clamp(1+.1*bell(rand),.7,1.4))],
+ ore:S.ore?Math.max(1,Math.round(S.ore*m+1.2*bell(rand))):0,river:Math.floor(S.river*m+rand()*.9),crops:PRIMARY.filter(c=>rand()<Math.min(.95,(S.crops[c]||0)*Math.max(.8,m)))}
+ })
+ // what is missing goes where it suits best: the kind it likes, with room, and not too much there already
+ const suits=(K,c)=>(sorts[K.kind].crops[c]||.02)*Math.min(2,K.m)/(1+K.crops.length),own=list.filter(K=>!K.folk),best=(l,f)=>l.reduce((a,b)=>f(b)>f(a)?b:a)
+ for(const K of list)if(!K.crops.length)K.crops.push(best(PRIMARY,c=>sorts[K.kind].crops[c]||0))
+ for(const c of PRIMARY)while(own.filter(K=>K.crops.includes(c)).length<2)best(own.filter(K=>!K.crops.includes(c)),K=>suits(K,c)).crops.push(c)
+ while(own.filter(K=>K.ore>=VEIN).length<2){const K=best(own.filter(K=>K.ore<VEIN),K=>K.ore*3+K.hills[0]*K.hills[1]);K.ore=VEIN+1;K.hills[1]=Math.max(K.hills[1],2.2)}
+ for(const K of list)K.crops.sort((a,b)=>PRIMARY.indexOf(a)-PRIMARY.indexOf(b))
+ // a third of them, the roomiest of the right kinds, are where newcomers begin; the greatest have room for several
+ for(const K of own.filter(K=>K.home).sort((a,b)=>roomOf(b)-roomOf(a)).slice(0,Math.max(4,Math.round(n/3))))K.start=true
+ for(const K of own)if(roomOf(K)>=ROOM){K.shared=true;if(K.home)K.kind='Great'}
+ return list
+}
+// Names are made up: one from the first list, or two halves put together, never the same twice in a world. Only the island
+// people name their home in their own tongue, and the big island is called for its four corners.
+const whole=['Pinehaven','Thornbay','Larkholm','Ashmere','Rowanstead','Hazelwick','Elderby','Mossgrave','Quillhaven','Dovemantle','Wickerfield','Sorrelby','Tansy Hill','Gullrock','Puffin Knoll','Saltwick','Driftholm','Kittiwake','Netherstrand','Curlew Spit','Sunreach','Lantana','Calabash Isle','Goldensand','Stonewether','Highfell','Eaglestair','Windhollow','Barleyholm','Honeymead','Plentywell','Clovermarsh','Tillerby','Greengage','Emberkey','Kettlefire','Hearthstone Isle','Wrenfold','Owlshade','Antlerholt','Fernhollow','Tanglebriar','Nightjar Wood','Longmeadow','Midsummer Isle','Lanternhead','Tumbledown','Farthing Isle']
+const half=['Amber','Ash','Briar','Brook','Cove','Crag','Drift','Dune','Elder','Fell','Fern','Finch','Fox','Gull','Heron','Holm','Kelp','Lark','Marsh','Mere','Moss','Otter','Pearl','Pine','Reed','Salt','Sand','Stone','Thorn','Tide','Wick','Willow','Wind','Wren']
+const lists={
  'Four corners':['Fourwinds','Crossways','Compass Isle','Fourholm','Allgather','Quarterstone','Kindred Isle','Passmeet','Hearthmeet','Cornerstone Isle'],
- Great:['Broadmoor','Longmeadow','Commonwealth','Allholm','Widelands','Midsummer Isle','Hearthland','Greatholm','Fellowship','Companion Isle'],
- Lagoon:['Oromea','Ilowen Lagoon','Miravai','Talume','Osharee','Nerivel','Selune Water','Amaro Reach','Vellamie','Ysolane'],
- Wooded:['Wrenfold','Deepwood','Owlshade','Mosswhistle','Antlerholt','Fernhollow','Darkling Weald','Badgerset','Squirrel Holt','Nightjar Wood','Tanglebriar','Greenmantle','Woodcock Isle','Hollybough']
+ Lagoon:['Oromea','Ilowen Lagoon','Miravai','Talume','Osharee','Nerivel','Selune Water','Amaro Reach','Vellamie','Ysolane']
+}
+export function christened(rand,used,kind){
+ const of=l=>l[Math.floor(rand()*l.length)];let name
+ for(let k=0;!name||used.has(name);k++){
+ if(lists[kind]&&k<200)name=of(lists[kind])
+ else if(rand()<.5)name=of(whole)
+ else{const a=of(half),b=of(half).toLowerCase();name=a.toLowerCase()==b||a.at(-1).toLowerCase()==b[0]?null:a+b}
+ }
+ used.add(name);return name
 }
 
 // distance in tiles between the coasts of two ellipses, along the line between their centres
 const gapOf=(a,b)=>{
- const dx=b.x-a.x,dy=b.y-a.y,d=Math.hypot(dx,dy)||1,u=dx/d,v=dy/d,r=p=>1/Math.hypot(u/p.rx,v/p.ry)
+ const dx=b.x-a.x,dy=b.y-a.y,d=hyp(dx,dy)||1,u=dx/d,v=dy/d,r=p=>1/hyp(u/p.rx,v/p.ry)
  return d-r(a)-r(b)
 }
-// Scatter the islands with open sea between them; of many scatters, keep the one whose worst-off
-// big start island is nearest to its partners: the mountain for iron, and the tropical island (for
-// the grain home) or the wooded one (for the goat home). fixed: land already there (an older world).
+// Scatter the islands with open sea between them. fixed: land already there. Where they do not fit after many tries, all
+// of them are made a little smaller.
 const GAP=8
-const byArea=ks=>[...ks].sort((a,b)=>kinds[b].rx*kinds[b].ry-kinds[a].rx*kinds[a].ry)
-function place(rand,ks,fixed=[],must=true){
- const put=[],size=()=>.96+rand()*.1
- for(const k of byArea(ks)){
- const p={rx:kinds[k].rx*size(),ry:kinds[k].ry*size()}
+const byArea=l=>l.map((_,k)=>k).sort((a,b)=>l[b].rx*l[b].ry-l[a].rx*l[a].ry||a-b)
+function place(rand,list,fixed=[],must=true,scale=1){
+ const put=[],size=()=>(.96+rand()*.1)*scale
+ for(const k of byArea(list)){
+ const p={rx:list[k].rx*size(),ry:list[k].ry*size()}
  let ok=false
  for(let t=0;t<90&&!ok;t++){
  const mx=p.rx*1.15+4,my=p.ry*1.15+4
  p.x=mx+rand()*(W-2*mx);p.y=my+rand()*(H-2*my)
- ok=put.every(q=>!q||gapOf(p,q)>=GAP)&&fixed.every(q=>gapOf(p,q)>=GAP)
+ ok=mx<W/2&&my<H/2&&put.every(q=>!q||gapOf(p,q)>=GAP)&&fixed.every(q=>gapOf(p,q)>=GAP)
  }
  if(!ok){if(must)return null;continue}
  put[k]=p
  }
  return put
 }
-function scatter(rand,fixed){
- let best=null
- for(let tries=0,found=0;tries<2500&&found<16;tries++){
- const put=place(rand,kinds.map((_,k)=>k),fixed);if(!put)continue
- found++
- const score=Math.max(...[[0,2],[0,3],[7,6],[7,3]].map(([a,b])=>gapOf(put[a],put[b])))
- if(!best||score<best.score)best={put,score}
- }
- return best?.put
+function scatter(rand,list,fixed){
+ for(let tries=1,scale=1;;tries++){const put=place(rand,list,fixed,true,scale);if(put)return put;if(tries%40==0)scale*=.96}
 }
 
 const sides=i=>[i%W?i-1:-1,i%W<W-1?i+1:-1,i-W,i+W<N?i+W:-1].filter(j=>j>=0)
-const each=(x,y,r,fn)=>{for(let v=Math.max(0,Math.floor(y-r));v<=Math.min(H-1,Math.ceil(y+r));v++)for(let u=Math.max(0,Math.floor(x-r));u<=Math.min(W-1,Math.ceil(x+r));u++)fn(v*W+u,Math.hypot(u-x,v-y))}
-export function generate(seed){
- const rand=random(seed)
- const mid={x:W/2+(rand()-.5)*6,y:H/2+(rand()-.5)*6,rx:CORNERS.r+1,ry:CORNERS.r+1}
- let put=scatter(rand,[mid]);while(!put)put=scatter(rand,[mid])
- const t=Array(N).fill('~'),isle=Array(N).fill(-1),used=new Set()
- kinds.forEach((K,k)=>raise(K,k,put[k],t,isle,rand))
- const isles=kinds.map(K=>island(K,rand,used))
- isles.push(...cornered(mid,isles.length,t,isle,rand,used))
- return {t,isle,isles,home:resting(t)}
+const each=(x,y,r,fn)=>{for(let v=Math.max(0,Math.floor(y-r));v<=Math.min(H-1,Math.ceil(y+r));v++)for(let u=Math.max(0,Math.floor(x-r));u<=Math.min(W-1,Math.ceil(x+r));u++)fn(v*W+u,hyp(u-x,v-y))}
+// four: with the big island of four corners in the middle
+export function generate(seed,{four=true}={}){
+ const rand=random(seed),pen=random(seed^0x2F6E2B1),used=new Set(),t=Array(N).fill('~'),isle=Array(N).fill(-1)
+ const mid=four?{x:W/2+(rand()-.5)*6,y:H/2+(rand()-.5)*6,rx:CORNERS.r+1,ry:CORNERS.r+1}:null
+ const list=draw(rand,four),put=scatter(rand,list,mid?[mid]:[]),big=mid?cornered(mid,list.length,t,isle,rand,pen,used):[]
+ list.forEach((K,k)=>raise(K,k,put[k],t,isle,rand))
+ return {t,isle,isles:[...list.map(K=>island(K,pen,used)),...big],home:resting(t)}
 }
-// new lands in the open water around an older, smaller world (rules.mjs, migrate): the kinds it does
-// not have, as many as fit. land: the world's t and isle, grown in place; returns the new islands.
+// new lands in the open water around an older, smaller world (rules.mjs, migrate): the island people's and others, as
+// many as fit. land: the world's t and isle, grown in place; returns the new islands.
 export function discover(t,isle,isles,seed){
  const rand=random(seed),used=new Set(isles.map(I=>I.name)),fixed=[]
  isles.forEach((_,k)=>{let x0=W,y0=H,x1=-1,y1=-1;for(let i=0;i<N;i++)if(isle[i]===k){const x=i%W,y=Math.floor(i/W);x0=Math.min(x0,x);x1=Math.max(x1,x);y0=Math.min(y0,y);y1=Math.max(y1,y)}if(x1>=0)fixed.push({x:(x0+x1)/2,y:(y0+y1)/2,rx:(x1-x0+1)/2,ry:(y1-y0+1)/2})})
- let best=[];for(let n=0;n<60;n++){const put=place(rand,kinds.map((_,k)=>k).slice(8),fixed,false),size=put.filter(Boolean).length;if(size>best.filter(Boolean).length)best=put}
+ const list=draw(rand,true).slice(0,9);let best=[];for(let n=0;n<60;n++){const put=place(rand,list,fixed,false),size=put.filter(Boolean).length;if(size>best.filter(Boolean).length)best=put}
  const out=[]
- best.forEach((p,k)=>{if(!p)return;raise(kinds[k],isles.length+out.length,p,t,isle,rand);out.push(island(kinds[k],rand,used))})
+ best.forEach((p,k)=>{if(!p)return;raise(list[k],isles.length+out.length,p,t,isle,rand);out.push(island(list[k],rand,used))})
  return out
 }
-const island=(K,rand,used)=>{
- const list=names[K.kind].filter(n=>!used.has(n)),name=list[Math.floor(rand()*list.length)];used.add(name)
- return {name,kind:K.kind,crops:[...K.crops],start:!!K.start,...(K.shared?{shared:true}:{}),...(K.folk?{folk:true}:{}),owner:null,stock:{},sell:{},buy:{},warn:{}}
-}
+const island=(K,rand,used)=>({name:christened(rand,used,K.kind),kind:K.kind,crops:[...K.crops],start:!!K.start,...(K.shared?{shared:true}:{}),...(K.folk?{folk:true}:{}),owner:null,stock:{},sell:{},buy:{},warn:{}})
 // The big island: four homes on one land. Two ridges cross in its middle and run out to the sea, so that anyone can see
 // where a corner ends, and each arm has one pass through it, wide enough for a road. Every corner is an island of its
 // own to the rules, with four: the name they share (rules.mjs, corner). What grows differs from corner to corner, so
 // that neighbors have something to carry over the pass.
+const round_=v=>v*v*Math.sqrt(Math.abs(v)) // to the power of 2.5: a square with round corners
 export const CORNERS={r:29,pass:5}
 const quarters=[{crops:['grain','apple'],ore:3},{crops:['wool','milk'],ore:5},{crops:['cotton','meat'],ore:3},{crops:['cane','milk'],ore:4}]
-function cornered(c,k0,t,isle,rand,used){
- const a=rand()*7,b=rand()*7,e=[rand()*7,rand()*7,rand()*7,rand()*7],R=CORNERS.r,P=2.6
+function cornered(c,k0,t,isle,rand,pen,used){
+ const a=rand()*7,b=rand()*7,e=[rand()*7,rand()*7,rand()*7,rand()*7],R=CORNERS.r
  // the two ridge lines, each winding a little; they are also the borders
- const wind=(d,q)=>2.1*Math.sin(d/8+e[q])*Math.min(1,Math.abs(d)/9),X=y=>c.x+wind(y-c.y,0),Y=x=>c.y+wind(x-c.x,1)
+ const wind=(d,q)=>2.1*sin(d/8+e[q])*Math.min(1,Math.abs(d)/9),X=y=>c.x+wind(y-c.y,0),Y=x=>c.y+wind(x-c.x,1)
  const gaps=[0,1,2,3].map(()=>R*(.5+rand()*.16)) // how far from the middle each pass lies
  each(c.x,c.y,R*1.3,i=>{
- const x=i%W,y=Math.floor(i/W),dx=x-c.x,dy=y-c.y,th=Math.atan2(dy,dx),r=(Math.abs(dx/R)**P+Math.abs(dy/R)**P)**(1/P)
- if(r>=.95+.035*Math.sin(4*th+a)+.03*Math.sin(7*th+b))return
+ const x=i%W,y=Math.floor(i/W),dx=x-c.x,dy=y-c.y,th=atan2(dy,dx),r=round_(dx/R)+round_(dy/R)
+ if(r>=round_(.95+.035*sin(4*th+a)+.03*sin(7*th+b)))return
  isle[i]=k0+(x>X(y)?1:0)+(y>Y(x)?2:0);t[i]='.'
  // u: along the arm from the middle, v: how far off its line; the pass is kept clear a little way into both corners
  for(const [u,v,w,g] of [[dy,x-X(y),2,dy<0?0:1],[dx,y-Y(x),3,dx<0?2:3]]){
  const open=Math.abs(Math.abs(u)-gaps[g])<=CORNERS.pass/2
- if(open&&Math.abs(v)<7)t[i]=':';else if(Math.abs(v)<2.35+.5*Math.sin(u/2.7+e[w])&&t[i]!=':')t[i]='^'
+ if(open&&Math.abs(v)<7)t[i]=':';else if(Math.abs(v)<2.35+.5*sin(u/2.7+e[w])&&t[i]!=':')t[i]='^'
  }
- if(Math.hypot(dx,dy)<4.4+.6*Math.sin(3*th+b))t[i]='^'
+ if(hyp(dx,dy)<4.4+.6*sin(3*th+b))t[i]='^'
  })
  const deal=quarters.map(q=>[rand(),q]).sort((p,q)=>p[0]-q[0]).map(q=>q[1])
- const list=names['Four corners'].filter(n=>!used.has(n)),four=list[Math.floor(rand()*list.length)];used.add(four)
+ const four=christened(pen,used,'Four corners')
  const out=deal.map((q,j)=>{
  const s=R*.5,p={x:c.x+(j%2?s:-s),y:c.y+(j>1?s:-s),rx:13,ry:13}
  dress({start:true,rx:13,groves:[4,2.7],hills:[1,2.4],river:1,ore:q.ore,off:(x,y)=>Math.min(Math.abs(x-X(y)),Math.abs(y-Y(x)))},k0+j,p,t,isle,rand)
@@ -143,11 +181,13 @@ export function resting(t){
 }
 // one island of kind K at p, as island number k
 function raise(K,k,p,t,isle,rand){
- const a=rand()*7,b=rand()*7,c=rand()*7
+ const a=rand()*7,b=rand()*7,c=rand()*7,wild=Math.min(1,15/Math.max(p.rx,p.ry))
  // a rounded coast with a few broad bays and headlands
  each(p.x,p.y,Math.max(p.rx,p.ry)*1.3,i=>{
- const dx=(i%W-p.x)/p.rx,dy=(Math.floor(i/W)-p.y)/p.ry,th=Math.atan2(dy,dx)
- if(Math.hypot(dx,dy)<.93+.11*Math.sin(3*th+a)+.07*Math.sin(5*th+b)+.05*Math.sin(2*th+c)){t[i]='.';isle[i]=k}
+ const dx=(i%W-p.x)/p.rx,dy=(Math.floor(i/W)-p.y)/p.ry,th=atan2(dy,dx)
+ if(hyp(dx,dy)>=.93+wild*(.11*sin(3*th+a)+.07*sin(5*th+b)+.05*sin(2*th+c)))return
+ let free=true;each(i%W,Math.floor(i/W),6,(j,d)=>{if(d<6&&isle[j]>=0&&isle[j]!==k)free=false}) // never closer to another island
+ if(free){t[i]='.';isle[i]=k}
  })
  dress(K,k,p,t,isle,rand)
 }
@@ -166,12 +206,12 @@ function dress(K,k,p,t,isle,rand){
  for(let m=0;m<30;m++){
  const i=land[Math.floor(rand()*land.length)],x=i%W,y=Math.floor(i/W)
  // keep massifs off the middle of a start island, where a town wants to be
- const mid=K.start&&K.rx>12?Math.min(5,Math.hypot((x-p.x)/2,y-p.y)):3,f=Math.min(coast(i),r+1.6)*2+Math.min(7,...hills.map(q=>Math.hypot(q.x-x,q.y-y)-q.r-r))+mid+shy(x,y,r+7)
+ const mid=K.start&&K.rx>12?Math.min(5,hyp((x-p.x)/2,y-p.y)):3,f=Math.min(coast(i),r+1.6)*2+Math.min(7,...hills.map(q=>hyp(q.x-x,q.y-y)-q.r-r))+mid+shy(x,y,r+7)
  if(f>far){far=f;at={x,y,r}}
  }
  hills.push(at)
  const w=rand()*7
- each(at.x,at.y,r*1.3,(i,d)=>{if(isle[i]===k&&t[i]!=':'&&sides(i).every(j=>isle[j]===k)&&d<r*(1+.14*Math.sin(3*Math.atan2(Math.floor(i/W)-at.y,i%W-at.x)+w)))t[i]='^'})
+ each(at.x,at.y,r*1.3,(i,d)=>{if(isle[i]===k&&t[i]!=':'&&sides(i).every(j=>isle[j]===k)&&d<r*(1+.14*sin(3*atan2(Math.floor(i/W)-at.y,i%W-at.x)+w)))t[i]='^'})
  }
  for(let o=0,m=0;o<K.ore&&m<4000;m++){
  const i=land[Math.floor(rand()*land.length)]
@@ -187,7 +227,7 @@ function dress(K,k,p,t,isle,rand){
  let at=null,far=-1e9
  for(let m=0;m<14;m++){
  const i=land[Math.floor(rand()*land.length)],x=i%W,y=Math.floor(i/W)
- const mid=K.start&&K.rx>12?Math.min(9,Math.hypot((x-p.x)*.8,y-p.y))*1.2:0,f=Math.min(8,...woods.map(q=>Math.hypot(q.x-x,q.y-y)))+mid+rand()*2-(t[i]=='.'?0:9)+shy(x,y,r+4)
+ const mid=K.start&&K.rx>12?Math.min(9,hyp((x-p.x)*.8,y-p.y))*1.2:0,f=Math.min(8,...woods.map(q=>hyp(q.x-x,q.y-y)))+mid+rand()*2-(t[i]=='.'?0:9)+shy(x,y,r+4)
  if(f>far){far=f;at={x,y}}
  }
  woods.push(at)
@@ -196,7 +236,7 @@ function dress(K,k,p,t,isle,rand){
 }
 // the cheapest way over uneven ground from a hill's foot to a stretch of coast far enough off
 function stream(K,k,p,t,isle,land,hills,rand){
- const rough=new Map(land.map(i=>[i,1+rand()*rand()*7+(K.start&&K.rx>12?Math.max(0,6-Math.hypot((i%W-p.x)*.8,Math.floor(i/W)-p.y)):0)]))
+ const rough=new Map(land.map(i=>[i,1+rand()*rand()*7+(K.start&&K.rx>12?Math.max(0,6-hyp((i%W-p.x)*.8,Math.floor(i/W)-p.y)):0)]))
  const free=i=>isle[i]===k&&t[i]=='.'
  const feet=land.filter(i=>free(i)&&sides(i).some(j=>t[j]=='^')&&!sides(i).some(j=>t[j]=='='||t[j]=='~'))
  if(!feet.length)return

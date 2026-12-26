@@ -24,6 +24,15 @@ const h=new Host(store,{log(){}}),post=(p,o)=>h.ask({method:'POST',path:p,body:J
 h.enter({from:'a',say:(e,t)=>said.push(t)});const id=JSON.parse(post('act',{kind:'join',name:'Plain Folk',village:true}).body).id;assert.ok(id);for(let k=0;k<200;k++)h.step();assert.ok(said.length>200)
 for(const p of ['designs','people','looks','outfits','worlds','files/current'])assert.equal(h.ask({path:p}).status,200,p)
 assert.equal(post('designs',{op:'new',design:{}}).status,400);assert.equal(post('walk',{id:'wabcdefgh',at:[1,1,1,1,1]}).status,400)
+{ // a new world from a seed: the same one on every host. The seed stands in the list of worlds and in files, and never in what is told of the running one
+ const one=(o,said=[])=>{const q=new Host(new Store(),{log(){}});q.enter({from:'a',say:(e,t)=>said.push(t)});const r=q.ask({method:'POST',path:'world',body:JSON.stringify({op:'new',name:'Drawn',...o})});assert.equal(r.status,200);return {q,s:q.s,said}}
+ const a=one({seed:'Korg'}),b=one({seed:'korg',four:true}),c=one({seed:'korg',four:false});assert.deepEqual([a.s.t,a.s.isles],[b.s.t,b.s.isles]);assert.notDeepEqual(a.s.t,c.s.t);assert.ok(!c.s.isles.some(I=>I.four));assert.deepEqual([a.s.sown.word,a.s.sown.four,c.s.sown.four],['korg',true,false])
+ assert.ok(a.said.length&&!a.said.some(t=>/"(sown|seed)"/.test(t)),'the seed was told');assert.equal(JSON.parse(a.q.ask({path:'worlds'}).body).current.sown.word,'korg')
+ const file=a.q.ask({path:'files/current'}).body,back=JSON.parse(c.q.ask({method:'POST',path:'world',body:JSON.stringify({op:'bring',text:file})}).body);assert.deepEqual(c.q.store.get(back.file).sown,a.s.sown)
+ // and whatever else a stranger may ask for; a finished chart is not taken from anybody
+ for(const seed of [undefined,null,'','<img src=x>',{},[1],-1,1e99,'x'.repeat(999),'🌊','élan 東'])for(const four of [true,'no']){const {s}=one({seed,four,map:{t:[],isle:[],isles:[]}});assert.ok(Number.isInteger(s.seed)&&s.isles.length>9&&/^[\p{L}\p{N} -]{1,24}$/u.test(s.sown.word),String(seed))}
+ for(const bad of [{word:'x'.repeat(25),four:true,gen:1},{word:'x onmouseover(1)',four:true,gen:1},{word:5,four:true,gen:1},{word:'x',four:'<b>',gen:1},'x'])assert.equal(a.q.ask({method:'POST',path:'world',body:JSON.stringify({op:'bring',text:JSON.stringify({...a.s,sown:bad})})}).status,400)
+}
 // a world that wears designs keeps them, for the day it goes where they can be seen
 const at=Object.keys(h.s.b).find(i=>h.s.b[i].n=='house'&&h.s.isles[h.s.isle[i]].owner==id);h.s.b[at].look='habcdefgh';const got=JSON.parse(post('world',{op:'bring',text:h.ask({path:'files/current'}).body}).body);assert.equal(h.store.get(got.file).b[at].look,'habcdefgh')
 // the board: every building of the menu, and a whole world, on a canvas that takes note of what is drawn

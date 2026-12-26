@@ -1,8 +1,8 @@
 // Saltpine rules: world, companies, construction, economy, population, ships and the trader.
 // Shared by the host, the pages and the tests. No drawing here.
-import {W,H,generate,discover,resting} from './mapgen.mjs'
+import {W,H,GEN,generate,discover,resting} from './mapgen.mjs'
 import {think,settle} from './ai.mjs'
-import {startVillage} from './guide.mjs'
+import {startVillage,villageSite} from './guide.mjs'
 export {W,H}
 export const N=W*H,VERSION=4
 export const CYCLE=20,MINUTE=120 // ticks are 0.5 s, so a cycle is 10 s
@@ -264,9 +264,11 @@ function pin(s){
  for(const [key,{is,was}] of Object.entries(GREW))if(!s.pins?.includes(key)){for(const [a,o] of Object.entries(s.b))if(is(o,s.co[s.isles[s.isle[a]]?.owner]))o.kept=[key.split('/').pop(),(o.v||0)%was];(s.pins??=[]).push(key)}
  return s
 }
-export function fresh(seed=1){
- const {t,isle,isles,home}=generate(seed)
- return {v:VERSION,ver:0,seed,home,t,isle,isles,b:{},roads:{},seen:Array(N).fill(false),co:{},ships:[],tick:0,won:false,
+// o: what sow made of a player's wishes (mapgen.mjs), or a finished map (testworld.mjs). sown: what to type to get this world again; it gives the whole
+// chart away, so it stays out of snapshots
+export function fresh(seed=1,o={}){
+ const {t,isle,isles,home}=o.map||generate(seed,o)
+ return {v:VERSION,ver:0,seed,...(o.word?{sown:{word:o.word,four:o.four!==false,gen:GEN}}:{}),home,t,isle,isles,b:{},roads:{},seen:Array(N).fill(false),co:{},ships:[],tick:0,won:false,
  pins:Object.keys(GREW),merchant:{at:home,path:[],wait:0,cargo:{},calls:[],st:'At the mainland'},log:[{t:0,m:'The archipelago awaits'}]}
 }
 const OFFING=3 // tiles of sea charted round an island somebody settles
@@ -313,11 +315,12 @@ export function join(s,name,color,style,where,village=false){
  const open=s.isles.map((_,k)=>k).filter(k=>!s.isles[k].owner&&!taken.has(k)&&!s.isles[k].folk).sort((a,b)=>s.isles[b].start-s.isles[a].start||land[b]-land[a])
  // or, asked for, a free corner of the big island
  const four=where=='corner'?s.isles.findIndex((I,k)=>I.four&&!I.owner&&!taken.has(k)):-1;if(four>=0)open.unshift(four)
- const spot=open.length?shore(s,open[0]):s.merchant.at
+ // with a village to begin with: on the first of them that has a place for one
+ const site=village?villageSite(s,open):null,spot=site?site.v.ship:open.length?shore(s,open[0]):s.merchant.at
  launch(s,id,spot,{...SHIP.kit},true)
  reveal(s,spot,10)
  note(s,name+' joins the archipelago')
- if(village&&!startVillage(s,id))note(s,'No room here for a village to begin with: place your hall yourself',id)
+ if(site)startVillage(s,id,site);else if(village)note(s,'No room here for a village to begin with: place your hall yourself',id)
  settle(s) // the companies the server plays (ai.mjs) are there from the first player on
  return id
 }
@@ -1738,8 +1741,8 @@ export function pierAt(s,i,rot=0){
  return ways.length?ways[rot%ways.length]:null
 }
 export const usable=w=>w&&(w.v===VERSION||w.v===3||w.v===2)
-export function migrate(old,seed){
- if(!usable(old))return fresh(seed)
+export function migrate(old,seed,o){
+ if(!usable(old))return fresh(seed,o)
  if(old.v===VERSION)return spread(old)
  const s=grow(old);return spread(old.v===2?wade(s):s)
 }

@@ -7,7 +7,7 @@ import {Store} from '../site/js/host/store.mjs'
 import {fresh,act,advance,canBuild} from '../site/js/world/rules.mjs'
 // a world with a village and its guide, a second boat sold, ornaments, a kit on its way, and a present from the trader
 const own=()=>{
- const s=fresh(5),me=act(s,{kind:'join',name:"O'Neil and Sons",village:true}),A=c=>act(s,{who:me,...c}),other=act(s,{kind:'join',name:'Neighbor'}),co=s.co[me],k=co.guide.k
+ const s=fresh(5,{word:'five',four:true}),me=act(s,{kind:'join',name:"O'Neil and Sons",village:true}),A=c=>act(s,{who:me,...c}),other=act(s,{kind:'join',name:'Neighbor'}),co=s.co[me],k=co.guide.k
  for(let n=0;n<600;n++)advance(s)
  for(const n of ["flowers","bench","hedge"])A({kind:"build",name:n,i:[...s.isle.keys()].find(i=>s.isle[i]==k&&!canBuild(s,me,n,i,0).err),rot:0})
  A({kind:'hold',isle:k,on:true});A({kind:'purse',n:50});co.help=.5;const house=Object.values(s.b).find(o=>o.n=='house');house.rise=true;house.fell={from:1,why:['cloth'],t:1}
@@ -20,7 +20,7 @@ walk(w,[],'')
 const spoil=(l,v)=>{const c=structuredClone(w);for(const p of l){let t=c;for(const k of p.slice(0,-1))t=t[k];t[p.at(-1)]=v}return c}
 const nasty=['x onmouseover=alert(1)',"' onx='a",'"><img src=x onerror=alert(1)>','</b><script>alert(1)</script>','red;background:url(//x)','&lt;img&gt;','\u2028x=1']
 // what a text may be: one plain word, or, in the known places, words without any sign that could start or end markup or an attribute
-const safe=(o,path='')=>{if(typeof o=='string')assert.ok(/^[\w~=*^?.#/+-]*$/.test(o)||!/[<>"`=\\]/.test(o)&&/\/(name|kind|four|big|st|m|brands\/.+)$/.test(path),path+' let in: '+o);else if(o&&typeof o=='object')for(const [k,v] of Object.entries(o)){assert.ok(/^[\w.-]+$/.test(k));safe(v,path+'/'+k)}}
+const safe=(o,path='')=>{if(typeof o=='string')assert.ok(/^[\w~=*^?.#/+-]*$/.test(o)||!/[<>"`=\\]/.test(o)&&/\/(name|kind|four|big|st|m|sown\/word|brands\/.+)$/.test(path),path+' let in: '+o);else if(o&&typeof o=='object')for(const [k,v] of Object.entries(o)){assert.ok(/^[\w.-]+$/.test(k));safe(v,path+'/'+k)}}
 assert.ok(launder(JSON.stringify(w)).isles.length,'a true world is let in')
 for(const v of nasty)safe(disarm(spoil(fields.values(),v))) // all of them at once
 safe(disarm(w));assert.throws(()=>disarm({a:Infinity}));for(const k of ['constructor','toString','a b','x=1'])assert.throws(()=>disarm({[k]:1}));assert.throws(()=>disarm(JSON.parse('{"__proto__":{"a":1}}')))

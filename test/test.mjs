@@ -2,8 +2,11 @@
 // using only act(), which checks the rules and that the economy reaches victory in one session.
 // A second section checks the multiplayer rules: ownership, trade between companies, the shared beacon.
 // Run: node test.mjs   (-q hides the build log). ONLY=fields, hills, realm, rules, looks or ai runs one part, so the
-// four can run side by side; SEED=n plays another world.
-import {compare,traderPays,charm,hullOf,waterside,heldBack,uses,needless,surplus,purse,KIT,kitPort,giveable,foot,haulage,output,standing,reckoned,efficiency,strained,gradeAt,ROADS,spirits,wares,brandOf,relish,cellar,cargoRoom,join,fresh,islands,advance,act,canBuild,derive,census,dockedAt,route,near,side,xy,W,H,N,buildings,footprint,MINUTE,finance,BEACON,size,tiers,levels,suggestOrders,rates,suggestRoutes,quality,claims,coastal,docks,migrate,average,pierAt,fieldsFor,TRADER,costOf,canUpgrade,planRoad,box,capOf,dishes,cheer,mood,goodwill,open as mayJoin,foods,GROW,goods,priceAt,traderAsks,settleIn,trail} from '../site/js/world/rules.mjs'
+// four can run side by side. All play one kept world (testworld.mjs); tools/soak.mjs plays drawn ones.
+import {compare,traderPays,charm,hullOf,waterside,heldBack,uses,needless,surplus,purse,KIT,kitPort,giveable,foot,haulage,output,standing,reckoned,efficiency,strained,gradeAt,ROADS,spirits,wares,brandOf,relish,cellar,cargoRoom,join,islands,advance,act,canBuild,derive,census,dockedAt,route,near,side,xy,W,H,N,buildings,footprint,MINUTE,finance,BEACON,size,tiers,levels,suggestOrders,rates,suggestRoutes,quality,claims,coastal,docks,migrate,average,pierAt,fieldsFor,TRADER,costOf,canUpgrade,planRoad,box,capOf,dishes,cheer,mood,goodwill,open as mayJoin,foods,GROW,goods,priceAt,traderAsks,settleIn,trail} from '../site/js/world/rules.mjs'
+import {fresh} from './testworld.mjs' // always the same chart; worlds that people start are drawn: `drawn`
+import {fresh as drawn} from '../site/js/world/rules.mjs'
+import {sow,PRIMARY,VEIN,GEN} from '../site/js/world/mapgen.mjs'
 import * as Flat from '../site/js/board/flat.mjs'
 import {shelf as shelf_} from '../site/js/host/shelf.mjs'
 import {round as listen,voiceAt,changes} from '../site/js/sound/hear.mjs'
@@ -171,8 +174,9 @@ function sailTo(p,targets){
  while(s.ships[p].path.length)advance(s)
 }
 // explore toward an island until a founding site is in reach, then claim it
-function settle(p,k,name='outpost'){
- const tiles=s.isle.flatMap((v,i)=>v===k?[i]:[])
+// room: how much open ground it wants round it, so as not to land on a beach shut in by rock
+function settle(p,k,name='outpost',room=0){
+ const tiles=s.isle.flatMap((v,i)=>v===k&&(!room||near(i,6).filter(j=>s.isle[j]===k&&s.t[j]=='.').length>=room)?[i]:[])
  for(let leg=0;leg<20;leg++){
  for(const i of tiles){
  if(!s.seen[i])continue
@@ -271,7 +275,7 @@ until(()=>stock(HOME,'timber')>=30&&stock(HOME,'tools')>=8,900,'mine kit')
 // the new ship sails from the yard to the hall dock before loading
 sailTo(MINER,derive(s).dock[HOME]);load(MINER,'timber',30);load(MINER,'tools',8)
 until(()=>coin()>=400,900,'outpost coin')
-const iron=settle(MINER,IRON)
+const iron=settle(MINER,IRON,'outpost',30)
 unloadAll(MINER);grid(IRON,iron)
 must('mine',IRON,iron);must('mine',IRON,iron)
 must('smelter',HOME,farms);must('toolsmith',HOME,farms)
@@ -319,10 +323,10 @@ if(process.env.DUMP)fs.writeFileSync(process.env.DUMP,JSON.stringify(s))
 console.log('Victory after',minutes(),'minutes · '+P.food+' · seed '+seed+' ·',JSON.stringify(state()),'· net',Math.round(finance(s,me).net),'/ min')
 return +minutes()
 }
-const SEED=+process.env.SEED||1,only=process.env.ONLY
+const SEED=1,only=process.env.ONLY
 const hills=!only||only=='hills'?play(paths.hills,SEED):0,fields=!only||only=='fields'?play(paths.fields,SEED):0
 if(hills&&fields)console.log('Two ways up · fields '+fields+' min · hills '+hills+' min')
-if(!process.env.SEED)for(const m of [hills,fields])assert.ok(m<85,'a way up took '+m+' minutes')
+for(const m of [hills,fields])assert.ok(m<85,'a way up took '+m+' minutes')
 
 if(hills||fields){
 // --- trade order suggestions on the finished world --------------------------------
@@ -476,7 +480,7 @@ const linked=(n,from=0,k=PINE)=>[...Array(N).keys()].filter(i=>s.isle[i]===k&&!c
 // --- the big island of four corners: a corner each, never the game's own companies -------------------
 {
  for(const seed of [1,2,3,4,5,6]){
-  const w=fresh(seed),C=w.isles.flatMap((I,k)=>I.four?[k]:[]);assert.equal(C.length,4);assert.equal(new Set(C.map(k=>w.isles[k].four)).size,1);assert.equal(new Set(C.map(k=>w.isles[k].name)).size,4)
+  const w=drawn(seed),C=w.isles.flatMap((I,k)=>I.four?[k]:[]);assert.equal(C.length,4);assert.equal(new Set(C.map(k=>w.isles[k].four)).size,1);assert.equal(new Set(C.map(k=>w.isles[k].name)).size,4)
   const land=k=>w.isle.filter(v=>v===k).length,most=Math.max(...w.isles.map((I,k)=>I.four?0:land(k)));assert.ok(C.reduce((t,k)=>t+land(k),0)>2*most,'the big island is not big')
   for(const k of C)assert.ok(land(k)>=520&&w.t.filter((g,i)=>g=='.'&&w.isle[i]===k).length>=330,'a corner is small: seed '+seed+' '+land(k))
   // the rock lets a road through in four places, one between each two corners side by side, and each is three tiles wide
@@ -916,17 +920,27 @@ console.log('Multiplayer rules ok')
 
 // --- every world its own archipelago ---------------------------------------------------
 {
- const seen=new Set()
- for(let seed=1;seed<=12;seed++){
- const w=fresh(seed*7919),names=w.isles.map(I=>I.name)
- assert.equal(new Set(names).size,names.length,'a name twice in one world');seen.add(names.join())
+ const seen=new Set(),sizes=new Set()
+ for(let seed=1;seed<=16;seed++){
+ const four=seed%2>0,w=drawn(seed*7919,{four}),names=w.isles.map(I=>I.name),own=w.isles.filter(I=>!I.four&&!I.folk)
+ assert.equal(new Set(names).size,names.length,'a name twice in one world');seen.add(names.join());sizes.add(w.isles.length)
+ assert.equal(w.isles.filter(I=>I.four).length,four?4:0);assert.equal(w.isles.filter(I=>I.folk).length,1);assert.ok(w.isles.filter(I=>I.start).length>=4&&own.length>=9)
  // open sea between any two islands, and room to start on
- const coast=w.isles.map((_,k)=>[...Array(N).keys()].filter(i=>w.isle[i]===k&&side(i).some(j=>w.t[j]=='~')))
- for(let p=0;p<coast.length;p++)for(let q=p+1;q<coast.length;q++)if(!w.isles[p].four||!w.isles[q].four)for(const i of coast[p]){const [x,y]=xy(i);for(const j of coast[q]){const [u,v]=xy(j);assert.ok(Math.hypot(x-u,y-v)>=6,w.isles[p].name+' and '+w.isles[q].name+' nearly touch')}}
- for(const crop of ['cotton','cane','grain','wool','milk'])assert.ok(w.isles.some(I=>I.crops.includes(crop)))
- assert.ok(w.t.includes('*'))
+ for(let i=0;i<N;i++)if(w.isle[i]>=0&&side(i).some(j=>w.t[j]=='~')){const near_=near(i,5.9).find(j=>w.isle[j]>=0&&w.isle[j]!==w.isle[i]&&!(w.isles[w.isle[j]].four&&w.isles[w.isle[i]].four));assert.ok(near_==null,'seed '+seed+': '+names[w.isle[i]]+' and '+names[w.isle[near_]]+' nearly touch')}
+ for(const crop of PRIMARY)assert.ok(own.filter(I=>I.crops.includes(crop)).length>=2,crop)
+ const count=g=>w.isles.map((I,k)=>I.four||I.folk?0:w.t.filter((c,i)=>c==g&&w.isle[i]===k).length);assert.ok(count('*').filter(n=>n>=VEIN).length>=2,'iron');assert.ok(count('^').filter(n=>n).length>=2)
  }
- assert.equal(seen.size,12);assert.deepEqual(fresh(5).t,fresh(5).t)
+ assert.equal(seen.size,16);assert.ok(sizes.size>4)
+ // the same seed, the same world, on every machine: these sums change only together with GEN
+ const sum=w=>{let h=2166136261;for(const c of w.t.join('')+w.isle.join()+JSON.stringify(w.isles))h=Math.imul(h^c.charCodeAt(0),16777619)>>>0;return h}
+ const plain=fs.readFileSync(new URL('../site/js/world/mapgen.mjs',import.meta.url),'utf8').replace(/\/\/.*/g,'');assert.deepEqual([...new Set([...plain.matchAll(/Math\.(\w+)/g)].map(m=>m[1]))].filter(f=>!['abs','ceil','floor','imul','max','min','random','round','sqrt'].includes(f)),[]);assert.ok(!plain.includes('**'))
+ assert.deepEqual([GEN,...[{seed:7},{seed:'korg'},{seed:'korg',four:false}].map(q=>{const g=sow(q);return sum(drawn(g.seed,g))})],[1,2998684113,13570648,4023668104])
+ // what a stranger may send
+ assert.deepEqual(sow({seed:' Mossy  <Gull> '}),sow({seed:'mossy gull',four:true}));assert.equal(sow({seed:'0042'}).seed,42);assert.equal(sow({four:false}).four,false);assert.equal(sow({four:'no'}).four,true)
+ for(const seed of [null,'',{},[],NaN,-5,1.5,1e99,'x'.repeat(9999),'<script>','🌊',undefined]){const g=sow({seed});assert.ok(Number.isInteger(g.seed)&&g.seed>=0&&g.seed<2**31&&g.word.length>0&&g.word.length<=24,String(seed)+' '+JSON.stringify(g))}
+ {const g=sow({seed:'korg'}),w=drawn(g.seed,g);assert.deepEqual(w.sown,{word:'korg',four:true,gen:GEN});assert.ok(!drawn(3).sown)}
+ // whoever asks for a village gets one, wherever that is
+ for(const seed of [1034035974,1749160222,680695658,11,12,13,14,15]){const w=drawn(seed);for(const name of ['Ann','Bob']){const id=act(w,{kind:'join',name,village:true}),n=Object.values(w.b).map(b=>b.n);assert.ok(w.co[id].guide,'no village on seed '+seed);const at=w.ships.find(p=>p.owner===id).at;assert.ok(w.seen[at]&&near(at,6).some(i=>w.isles[w.isle[i]]?.owner===id),'the boat lies elsewhere')}}
  console.log('Worlds ok')
 }
 

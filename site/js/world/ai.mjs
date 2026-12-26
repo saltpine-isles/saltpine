@@ -52,8 +52,9 @@ const wanted=(s,id)=>id==FOLK?!s.nofolk:['ai','ai2','ai3'].indexOf(id)<rivals(s)
 
 // --- founding ---------------------------------------------------------------------------
 // The first player to arrive finds both already ashore: the neighbour on the small coastal island,
-// or on the smallest free island when that one is taken. Worlds can opt out (s.noai, s.nofolk).
+// or on the smallest free island with room enough when that one is taken. Worlds can opt out (s.noai, s.nofolk).
 // More neighbours follow one at a time, a little later, so that no single step takes long.
+const SNUG=150 // land a village wants; on less it stays a hamlet of some twenty people
 export function settle(s){
  for(const id of [AI,FOLK])found(s,id)
  if(s.tick>0)for(const id of ['ai2','ai3'])if(wanted(s,id)&&!s.co[id]&&!(s.late?.[id]>s.tick)){if(found(s,id)==null)(s.late??={})[id]=s.tick+MINUTE*5;return}
@@ -63,7 +64,7 @@ function found(s,id){
  const land=s.isles.map(()=>0);for(const k of s.isle)if(k>=0)land[k]++
  const near_=new Set(s.ships.flatMap(p=>near(p.at,5).map(j=>s.isle[j]).filter(k=>k>=0))),fit=T.home(s)
  const free=s.isles.map((_,k)=>k).filter(k=>!s.isles[k].owner&&!s.isles[k].four&&!near_.has(k)&&land[k]>(T.shift?150:40)&&(fit(s.isles[k])||T.fallback&&!s.isles[k].folk))
- .sort((a,b)=>fit(s.isles[b])-fit(s.isles[a])||land[a]-land[b])
+ .sort((a,b)=>fit(s.isles[b])-fit(s.isles[a])||Math.min(land[b],SNUG)-Math.min(land[a],SNUG)||land[a]-land[b])
  for(const k of free){
  const at=survey(s,k,T);if(!at)continue
  const name=T.names[((s.seed||s.tick||0)+(T.shift||0))%T.names.length]

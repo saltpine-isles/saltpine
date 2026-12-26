@@ -5,14 +5,22 @@
 import {act,census,derive,footprint,near,reveal,side,xy,MINUTE} from './rules.mjs'
 import {survey} from './ai.mjs'
 const PLAN={sites:3,drafts:3,reach:7,village:[['market',0,9],['fishery',0,9],['logger',0,8],['house',0,8],['house',0,8]]}
+// where that fails, a longer look round the same island
+const WIDE={...PLAN,sites:12,drafts:4,reach:9}
 export const FOOD=['fishery','pigfarm','orchard','ranch','grainfarm','goatfarm','sheepfarm']
 
-// builds the village for company id beside its ship; false where there is no room, and then nothing has changed
-export function startVillage(s,id){
- const p=s.ships.findLast(p=>p.owner===id),j=near(p.at,4).find(j=>s.isle[j]>=0),k=j==null?-1:s.isle[j];if(k<0)return false
- const v=survey(s,k,PLAN),has=n=>v.plan.filter(q=>q.n==n).length;if(!v||!has('market')||!has('fishery')||!has('logger')||has('house')<2)return false
- const co=s.co[id],I=s.isles[k],build=(name,i,rot=0)=>act(s,{who:id,kind:'build',name,i,rot}),cut=j=>{if(s.t[j]=='T'&&derive(s).occ[j]<0)act(s,{who:id,kind:'remove',i:j})}
- p.at=v.ship;reveal(s,v.i,14);build('hall',v.i)
+// the first of these islands with room for the whole village, and the plan for it: {k, v}, or null
+export function villageSite(s,isles){
+ for(const k of isles)for(const T of [PLAN,WIDE]){
+  const v=survey(s,k,T),has=n=>v.plan.filter(q=>q.n==n).length
+  if(v&&has('market')&&has('fishery')&&has('logger')&&has('house')>1)return {k,v}
+ }
+ return null
+}
+// builds the village for company id, whose ship lies at the site's own anchorage
+export function startVillage(s,id,{k,v}){
+ const p=s.ships.findLast(p=>p.owner===id),co=s.co[id],I=s.isles[k],build=(name,i,rot=0)=>act(s,{who:id,kind:'build',name,i,rot}),cut=j=>{if(s.t[j]=='T'&&derive(s).occ[j]<0)act(s,{who:id,kind:'remove',i:j})}
+ reveal(s,v.i,14);build('hall',v.i)
  for(const g in p.cargo){I.stock[g]=(I.stock[g]||0)+p.cargo[g];delete p.cargo[g]} // the rest of her cargo goes ashore
  for(const q of v.plan){
   // every road is laid, also the one the market will want, so that whatever is built is linked
@@ -33,7 +41,7 @@ export function startVillage(s,id){
  if(loose!=null){for(const j of footprint(loose,'house'))cut(j);build('house',loose)}
  // whoever moves in is patient for a while (live, rules.mjs): the market takes a newcomer some time
  co.guide={k,loose,market:[mk.i,mk.rot],at:p.at,houses:Object.values(s.b).filter((o,n)=>o.n=='house'&&s.isle[Object.keys(s.b)[n]]===k).length,food:1,till:s.tick+15*MINUTE}
- co.fin.cur={};return true
+ co.fin.cur={}
 }
 
 // The checklist of company c: {id, name, text, done, show (what "Show me" does: a tile to look at, a card, a page)}

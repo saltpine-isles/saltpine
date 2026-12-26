@@ -26,7 +26,7 @@ function atan2(y,x){
 const bell=rand=>{let v=-6;for(let k=0;k<12;k++)v+=rand();return v}
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v))
 
-export const SEAS=[1,2,4,8] // how far a world may grow, in squares across
+export const SEAS=[1,2,4] // how far a world may grow, in squares across, to choose from. Worlds begun when 8 could be chosen keep it (rules.mjs, LARGEST)
 // What somebody asked for when starting a world: a seed (a number, or any words) and whether the big island of four
 // corners lies in its middle. Anything else, or nothing, gives a number out of the hat. word: the seed to pass on.
 export function sow({seed,four,max}={}){

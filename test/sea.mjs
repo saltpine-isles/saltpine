@@ -25,7 +25,11 @@ assert.equal(world(q,{op:'load',file:f}).status,200);assert.equal(q.s.t.length,a
 for(const p of ['worlds/current','worlds/'+f,'files/'+f]){const r=world(c.q,{op:'bring',text:q.ask({path:p}).body});assert.equal(r.status,200,p+': '+r.body);assert.equal(world(c.q,{op:'load',file:JSON.parse(r.body).file}).status,200);assert.deepEqual(c.q.s.t,q.s.t);c.q.step()}
 assert.equal(world(c.q,{op:'bring',text:file}).status,200);c.q.step()
 // how far it may grow: never less than it has, and never more than this copy of the game allows
-assert.equal(list(q).current.sea.wide,3);for(const max of [1,2,3,0,-1,'4',null,1e9])assert.equal(world(q,{op:'sea',max}).status,400,String(max));assert.equal(world(q,{op:'sea',max:8}).status,200);assert.equal(at_({q}).max,8);assert.equal(world(q,{op:'sea',max:4}).status,200)
+assert.equal(list(q).current.sea.wide,3);for(const max of [1,2,3,8,0,-1,'4',null,1e9])assert.equal(world(q,{op:'sea',max}).status,400,String(max));assert.equal(world(q,{op:'sea',max:4}).status,200)
+// 8 is no longer offered, but a world begun with it opens, keeps it, and may be brought from a file
+assert.equal(one({seed:'korg',max:8}).s.sea,undefined)
+{const h=new Host(new Store(),{log(){}}),b=world(h,{op:'bring',text:JSON.stringify({...JSON.parse(far).world,sea:{...JSON.parse(far).world.sea,max:8}})});assert.equal(b.status,200,b.body);assert.equal(world(h,{op:'load',file:JSON.parse(b.body).file}).status,200);assert.equal(h.s.sea.max,8)
+ assert.equal(world(h,{op:'sea',max:8}).status,200);h.save();assert.equal(new Host(h.store,{log(){}}).s.sea.max,8);assert.equal(world(h,{op:'sea',max:4}).status,200);assert.equal(world(h,{op:'sea',max:8}).status,400,'given up, it is gone')}
 {const r=new Host(new Store(),{log(){},most:2});assert.equal(list(r).most,2);assert.equal(world(r,{op:'sea',max:4}).status,400);world(r,{op:'new',name:'x',max:8});assert.equal(r.s.sea,undefined);assert.equal(world(r,{op:'sea',max:2}).status,200);assert.match(world(r,{op:'bring',text:far}).body,/larger/)
  const four=new Host(new Store(),{log(){},most:4}),b=world(four,{op:'bring',text:JSON.stringify({...JSON.parse(far).world,sea:{...JSON.parse(far).world.sea,max:8}})});assert.equal(b.status,200,b.body);assert.equal(four.store.get(JSON.parse(b.body).file).sea.max,4)
  const tight=new Host(new Store(),{log(){},most:1});assert.match(world(tight,{op:'bring',text:far}).body,/larger/)}

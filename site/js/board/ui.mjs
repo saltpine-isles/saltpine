@@ -176,7 +176,7 @@ function visit(box){
  const f=box.querySelector('form.visit'),no=f.nextElementSibling;f.at.value=localStorage.getItem('saltpine.server')||''
  f.onsubmit=e=>{e.preventDefault();try{const to=serverAt(f.at.value);localStorage.setItem('saltpine.server',f.at.value.trim());location.assign(to)}catch(x){no.textContent=x.message;no.hidden=false}}
 }
-const seas=(on,least,most)=>SEAS.filter(n=>n>=least&&n<=most).map(n=>'<option value='+n+(n==on?' selected':'')+'>'+(n==1?'this size':n+' × '+n)).join('')
+const seas=(on,least,most)=>(SEAS.includes(on)?SEAS:[...SEAS,on]).filter(n=>n>=least&&n<=most).map(n=>'<option value='+n+(n==on?' selected':'')+'>'+(n==1?'this size':n+' × '+n)).join('')
 const dice=()=>String(Math.floor(Math.random()*1e6))
 async function worldsDialog(){
  const box=$('worlds').querySelector('.box');$('worlds').hidden=false

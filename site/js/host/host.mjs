@@ -171,9 +171,9 @@ export class Host{
   if(c.op=='rename'){if(!name)throw Error('Name the world');this.s.name=name;this.told(c.who,'renamed the world '+name);this.save();this.send();return {}}
   if(c.op=='delete'){if(!isSave(c.file)||!c.file.startsWith('saves/')||!this.store.has(c.file))throw Error('No such save');this.store.del(c.file);return {}}
   if(c.op=='new'){const w=this.begin({...c,name});w.log=[{t:0,m:who+' started a new world: '+w.name},...w.log];return this.swap(w,'before-new')}
-  // how far the world may grow: never less than it has
+  // how far the world may grow: never less than it has. A world begun with a size no longer offered may keep that
   if(c.op=='sea'){
-   if(!SEAS.includes(c.max))throw Error('No such size')
+   if(!SEAS.includes(c.max)&&c.max!==seaOf(this.s).max)throw Error('No such size')
    if(c.max<wide(this.s))throw Error('The world is larger than that already')
    if(c.max>Math.max(this.most,seaOf(this.s).max))throw Error('This Saltpine lets no world grow that large')
    this.s.sea={...seaOf(this.s),max:c.max};this.told(c.who,c.max>1?'let the sea grow to '+c.max+' by '+c.max:'closed the sea');this.save();this.send(true);return {}

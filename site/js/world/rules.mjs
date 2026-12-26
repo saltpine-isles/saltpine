@@ -297,7 +297,7 @@ export function fresh(seed=1,o={}){
 // --- a sea that grows -------------------------------------------------------------------------
 // The world begins as one square and grows the way people sail: a company's ship that sees the end of a square opens the
 // next one there. The board widens when it must, and home moves on it: whoever always sails north began in the south.
-export const LARGEST=8 // squares across, at most
+export const LARGEST=8 // squares across, at most; what people choose from is SEAS in mapgen.mjs
 export const spanOf=s=>{const l=seaOf(s).open,f=k=>{const v=l.map(q=>q[k]);return [Math.min(...v),Math.max(...v)]};return {x:f(0),y:f(1)}}
 const isOpen=(s,x,y)=>seaOf(s).open.some(q=>q[0]===x&&q[1]===y)
 // may the square (x, y) ever be? Only while all there is still fits into max by max

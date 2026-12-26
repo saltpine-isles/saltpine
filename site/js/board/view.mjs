@@ -1,7 +1,7 @@
 // The board: camera, picking, ships' ways, marks, labels and the corner map, with the two charts from straight above,
 // Facts and Flat (flat.mjs). It needs no picture and no model. The island seen from the side is a part of its own,
 // island.mjs, which enters itself in `side` when it is loaded; without it there are the two charts.
-import {W,H,N,xy,near,side as beside,gradeAt,driven,treeAt,buildings,size,derive,goods,BEACON,tiers,trades} from '../world/rules.mjs'
+import {W,H,N,xy,near,footprint,side as beside,gradeAt,driven,treeAt,buildings,size,derive,goods,BEACON,tiers,trades} from '../world/rules.mjs'
 import {joined,peopleOf,doorways,landing,landings} from '../world/town.mjs'
 import * as Flat from './flat.mjs'
 import {Life} from './life.mjs'
@@ -32,13 +32,23 @@ export const raised=o=>Object.entries(BEACON.goal).reduce((a,[g,v])=>a+Math.min(
 const abbr={hall:'Ha',outpost:'Op',warehouse:'Wh',road:'#',market:'Mk',chapel:'Ch',tavern:'Tv',logger:'Lg',fishery:'Fi',pigfarm:'Pg',quarry:'Qu',mine:'Mi',grainfarm:'Gr',cottonfarm:'Co',canefarm:'Ca',orchard:'Or',glassworks:'Gl',cartwright:'Ct',bookkeeper:'Bo',taxkeeper:'Tx',gamehall:'Gh',distillery:'Di',mill:'Wm',bakery:'Bk',weaver:'Wv',refinery:'Su',smelter:'Sm',toolsmith:'Ts',artisan:'Fn',sheepfarm:'Sh',ranch:'Cw',knitter:'Kn',goatfarm:'Go',dairy:'Dy',apiary:'Ap',cabinet:'Cm',shipyard:'Sy',pearler:'Pd',beacon:'GB',flowers:'Fl',bench:'Be',hedge:'He',crates:'Cr',wall:'Wa',bunting:'Bu',fountain:'Fo',statue:'St',palisade:'Pa',tower:'Ft'}
 export const legend=Object.entries(abbr).filter(([n])=>n!='road').map(([n,a])=>a+' '+buildings[n].name).join('\n')
 let memo={s:null},prep_=null
+// What hangs on the land alone is kept with it: a page's states share their maps until the land changes (sync.mjs, Maps).
+// A state of the rules themselves has a list for t, which they write into, so for that one nothing is kept.
+const lands=new WeakMap()
+const landOf=s=>{if(typeof s.t!='string')return memo.s===s?memo.own??={}:{};let L=lands.get(s.isle);if(L?.t!==s.t)lands.set(s.isle,L={t:s.t});return L}
+// where each island's middle and far corners lie, for its name
+function middles(s){
+ const L=landOf(s);if(L.label&&L.isles==s.isles.length)return L.label
+ const sum=s.isles.map(()=>({n:0,x:0,y:0,top:1e9,row:1e9}));L.isles=s.isles.length
+ for(let i=0;i<N;i++){const k=s.isle[i];if(k<0)continue;const L=sum[k];if(!L)continue;const u=i%W,v=(i-u)/W;L.x+=u;L.y+=v;L.n++;if(u+v<L.top)L.top=u+v;if(v<L.row)L.row=v}
+ return L.label=sum.flatMap((L,k)=>L.n?[{k,x:L.x/L.n,y:L.y/L.n,top:L.top,row:L.row}]:[])
+}
 export function prepare(s){
  if(memo.s===s)return memo
- const D=derive(s),crop=new Map(),herd=new Map(),sum=s.isles.map(()=>({n:0,x:0,y:0,top:1e9,row:1e9}))
+ const D=derive(s),crop=new Map(),herd=new Map()
  for(const [a,list] of Object.entries(D.fields))for(const j of list){crop.set(j,buildings[s.b[a].n].crop);herd.set(j,+a)}
- for(let i=0;i<N;i++){const L=sum[s.isle[i]];if(!L)continue;const u=i%W,v=(i-u)/W;L.x+=u;L.y+=v;L.n++;if(u+v<L.top)L.top=u+v;if(v<L.row)L.row=v}
- const label=sum.flatMap((L,k)=>L.n?[{k,x:L.x/L.n,y:L.y/L.n,top:L.top,row:L.row}]:[])
- memo={s,D,crop,herd,label,look:null,...doorways(s)}
+ // the lists of the state before are used again: a new pair for each state was tens of megabytes a second at sea
+ memo={s,D,crop,herd,label:middles(s),look:null,spare:[memo.look,memo.soil,...memo.spare||[]].filter(l=>l?.length===N).slice(0,2),...doorways(s)}
  return memo
 }
 // which houses a service at center (tile coords) on island k reaches: house anchor → true when
@@ -85,22 +95,25 @@ export const stats={baked:0,ms:0,mode:'',draw:0,shown:0,bare:0,due:0,pieces:0} /
 // a number per tile that changes when anything still about its picture does
 export function looks_(s,P){
  const rev=side.rev?.()||0;if(P.look&&P.lookN===rev)return P.look
- const look=new Int32Array(N),{D,crop}=P,num=str=>{let h=7;for(let k=0;k<str.length;k++)h=h*31+str.charCodeAt(k)|0;return h}
- for(let i=0;i<N;i++)look[i]=s.t.charCodeAt(i)*17+(s.roads[i]?5+gradeAt(s,i)*1009+beside(i).reduce((t,j,k)=>t+gradeAt(s,j)*(k+1)*401,0):0)+(s.isle[i]+2)*131
+ const old=[P.look,P.soil].filter(Boolean),list=()=>old.pop()||P.spare?.pop()||new Int32Array(N),look=list(),{D,crop}=P,L=landOf(s),num=str=>{let h=7;for(let k=0;k<str.length;k++)h=h*31+str.charCodeAt(k)|0;return h}
+ if(!L.look){L.look=new Int32Array(N);for(let i=0;i<N;i++)L.look[i]=s.t.charCodeAt(i)*17+(s.isle[i]+2)*131}
+ look.set(L.look)
+ for(const i_ in s.roads)if(s.roads[i_]){const i=+i_;look[i]+=5+gradeAt(s,i)*1009+beside(i).reduce((t,j,k)=>t+gradeAt(s,j)*(k+1)*401,0)}
  for(const [i,g] of crop)look[i]+=num(g)
  for(const [i,l] of P.arms)for(const j of l)look[i]+=(j-i+W+1)*7919
  for(const [j,w] of P.stubs)look[j]+=w*6151+beside(j).reduce((t,q,k)=>t+gradeAt(s,q)*(k+1)*401,0)
- for(let i=0;i<N;i++)if(D.occ[i]>=0)look[i]+=D.occ[i]*3+1
- P.soil=look.slice() // what the ground itself shows, whatever the buildings on it wear
+ const built=Object.keys(s.b).map(a=>[+a,footprint(+a,s.b[a].n,s.b[a].rot).filter(j=>D.occ[j]==a)])
+ for(const [a,l] of built)for(const j of l)look[j]+=a*3+1
+ P.soil=list();P.soil.set(look) // what the ground itself shows, whatever the buildings on it wear
  for(const i in s.young||{})look[i]+=999
  side.dress?.(s)
- for(let i=0;i<N;i++)if(D.occ[i]>=0){const b=s.b[D.occ[i]];look[i]+=num((side.wears?.(s,D.occ[i])||b.n)+b.rot+(b.tier||0)+(b.lv||1)+(b.lit?'l':b.n=='beacon'?Math.floor(raised(b)*3):'')+(b.pop>0?'p':''))}
+ for(const [a,l] of built){const b=s.b[a],k=num((side.wears?.(s,a)||b.n)+b.rot+(b.tier||0)+(b.lv||1)+(b.lit?'l':b.n=='beacon'?Math.floor(raised(b)*3):'')+(b.pop>0?'p':''));for(const j of l)look[j]+=k}
  for(const [i,L] of landings(s))look[i]+=num(L.id+L.side+L.v)
  side.rocks?.(s,look)
  P.lookN=side.rev?.()||0;return P.look=look
 }
 // how near the shore a sea tile lies: 2 beside it, 1 a tile further, 0 open water
-export function depth_(s,i){const m=prep_.depth??=new Int8Array(N).fill(-1);if(m[i]<0){const dry=j=>!'?~'.includes(s.t[j]);m[i]=near(i).some(dry)?2:near(i,2).some(dry)?1:0}return m[i]}
+export function depth_(s,i){const m=landOf(s).depth??=new Int8Array(N).fill(-1);if(m[i]<0){const dry=j=>!'?~'.includes(s.t[j]);m[i]=near(i).some(dry)?2:near(i,2).some(dry)?1:0}return m[i]}
 // Close by, the ground (grass, fields, roads, sea, shore) is by far the most to draw and hardly ever changes: it is
 // painted once, a margin larger than the window, and slid along with the camera until something on it changes.
 // While the zoom is changing it is drawn directly.
@@ -351,6 +364,7 @@ function paint(canvas,s,v,t,o){
  }
 }
 // minimap colours; the corner map stays north up whichever way the camera looks
+let charted={} // what the corner map's picture was painted from
 const chart=globalThis.document?.createElement('canvas'),SEEN={'~':'#2a6f82',T:'#4f8f58','^':'#8a9290','*':'#8a9290','=':'#4fa9c4','.':'#b9c476'}
 // a color as the picture's memory holds it
 const inks=new Map(),ink=x=>{let v=inks.get(x);if(v==null){const g=chart.getContext('2d',{willReadFrequently:true});g.fillStyle=x;g.fillRect(0,0,1,1);const d=g.getImageData(0,0,1,1).data;inks.set(x,v=(255<<24|d[2]<<16|d[1]<<8|d[0])>>>0)}return v}
@@ -360,9 +374,16 @@ export function minimap(canvas,s,v){
  g.fillStyle='#0d2129';g.fillRect(0,0,canvas.width,canvas.height)
  // a dot for each tile, as one picture: a rectangle each took seconds on a large map
  if(chart.width!=W||chart.height!=H){chart.width=W;chart.height=H}
- const D=derive(s),bare=ink('#ffab56'),own=s.isles.map(I=>ink(s.co[I.owner]?.color||'#ffab56')),land=Object.fromEntries(Object.entries(SEEN).map(([t,x])=>[t,ink(x)])),pic=new ImageData(W,H),dots=new Uint32Array(pic.data.buffer),T=s.t
- for(let i=0;i<N;i++){const t=T[i];if(t!='?')dots[i]=D.occ[i]>=0||s.roads[i]?own[s.isle[i]]??bare:land[t]}
- chart.getContext('2d').putImageData(pic,0,0);g.imageSmoothingEnabled=k<1;g.drawImage(chart,0,0,canvas.width,canvas.height)
+ const D=derive(s),bare=ink('#ffab56'),own=s.isles.map(I=>ink(s.co[I.owner]?.color||'#ffab56')),land=Object.fromEntries(Object.entries(SEEN).map(([t,x])=>[t,ink(x)])),L=landOf(s)
+ // painted again only when the land, the buildings, the roads or an owner changed
+ const sign=[s.id,Object.keys(s.b),Object.keys(s.roads),own].join('|')
+ if(charted.L!==L||charted.sign!==sign){
+  if(!L.dots){L.dots=new Uint32Array(N);const T=s.t;for(let i=0;i<N;i++){const t=T[i];if(t!='?')L.dots[i]=land[t]}}
+  const pic=new ImageData(W,H),dots=new Uint32Array(pic.data.buffer),put=i=>{if(s.t[i]!='?')dots[i]=own[s.isle[i]]??bare};dots.set(L.dots)
+  for(const i in s.roads)if(s.roads[i])put(+i);for(const a in s.b)for(const j of footprint(+a,s.b[a].n,s.b[a].rot))if(D.occ[j]>=0)put(j)
+  chart.getContext('2d').putImageData(pic,0,0);charted={L,sign}
+ }
+ g.imageSmoothingEnabled=k<1;g.drawImage(chart,0,0,canvas.width,canvas.height)
  for(const p of s.ships){if(p.hidden)continue;g.fillStyle=s.co[p.owner]?.color||'#fff';const [x,y]=xy(p.at);g.fillRect(x*k-1.5,y*k-1.5,4,4)}
  // where the camera is, and which way is up on the board
  g.strokeStyle='#fffb';g.lineWidth=1.5;const X=v.x*k,Y=v.y*k,a=v.flat?-Math.PI/2:-Math.PI*3/4,up_=a-(v.turn||0)*Math.PI/2

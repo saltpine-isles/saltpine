@@ -2,7 +2,7 @@
 import * as R from '../world/rules.mjs'
 import {SEAS} from '../world/mapgen.mjs'
 import {steps} from '../world/guide.mjs'
-import {patch,unruns} from '../world/sync.mjs'
+import {patch,unruns,Maps} from '../world/sync.mjs'
 import {ask,listen,asset,alone,keepSafe,serverAt} from '../host/link.mjs'
 import {draw,tileOf,icon,minimap,legend,homes,reach,stats,styleOf,designOf,likeOf} from './view.mjs'
 import {unspinDir,spinDir} from '../world/turn.mjs'
@@ -88,10 +88,10 @@ function receive(e){
  if(m.full){
  // the game itself was changed and started again: this page is from before
  if(code&&m.full.code&&m.full.code!==code)return location.reload()
- code=m.full.code||code;base=m.full;base.t=unruns(base.t);base.isle=unruns(base.isle)
+ code=m.full.code||code;base=m.full;base.t=unruns(base.t);base.isle=unruns(base.isle);maps.touched()
  }
  else if(!base||m.seq!==expect)return connect() // missed a message: start over from a full snapshot
- else base=patch(base,m.ops)
+ else{base=patch(base,m.ops);maps.touched(m.ops)}
  expect=m.seq+1
  // under another page the board rests, and catches up when it is seen again
  if(house.page&&s?.id===base.id){ready=owed=true;return}
@@ -108,15 +108,12 @@ function onBoard(a){
  stroke=null;placed=-1;ghostCache={};planCache={};popup.hidden=true
  return true
 }
-let chart={} // the terrain as last taken, and which of it has been seen
+const maps=new Maps
 function take(late=false){
  owed=false
  loadHomes(base.designs,[...new Set(Object.values(base.b).map(wearing).filter(Boolean))].sort(),base.looks);loadPeople(base.people,base.outfits)
- // the long lists are copied by themselves: that is many times quicker, and tells on a big map
- const {t,isle,...rest}=base,a=structuredClone(rest)
- a.isle=isle.slice();a.t=t.join('')
- if(chart.t!==a.t)chart={t:a.t,seen:t.map(ch=>ch!='?')}
- a.seen=chart.seen
+ // the long lists only when they changed: the sea may have a million tiles and more
+ const {t,isle,...rest}=base,a=Object.assign(structuredClone(rest),maps.take(base))
  const moved=onBoard(a)
  glide.from={};glide.road={};glide.t=performance.now()
  // the last move of each ship, in tiles; view.mjs works out which way that looks on screen

@@ -37,7 +37,7 @@ export function changes(old,s,me,place){
  const laid=[];for(const i in s.roads)if(s.roads[i]!==old.roads[i]&&old.t[i]!='?')laid.push(+i)
  laid.slice(0,9).forEach((i,k)=>put('road',i,{kind:s.roads[i],pitch:1+k*.05,wait:k*.06,key:'road'+k}))
  if(Object.keys(old.roads).length>Object.keys(s.roads).length)for(const i in old.roads)if(!s.roads[i]&&s.t[i]!='?'){put('down',+i,{v:.5});break}
- let cut=0,set=0;for(let i=0;i<W*H;i++){const g=s.t[i],q=old.t[i];if(g===q||g=='?'||q=='?')continue;if(q=='T'&&!(derive(s).occ[i]>=0)&&!s.roads[i]&&cut++<1)put('chop',i);if(g=='T'&&set++<1)put('plant',i)}
+ let cut=0,set=0;if(old.t!==s.t)for(let i=0;i<W*H;i++){const g=s.t[i],q=old.t[i];if(g===q||g=='?'||q=='?')continue;if(q=='T'&&!(derive(s).occ[i]>=0)&&!s.roads[i]&&cut++<1)put('chop',i);if(g=='T'&&set++<1)put('plant',i)}
  s.ships?.forEach((p,k)=>{const q=old.ships?.[k];if(p.cart||p.hidden||p.owner!==me)return;if(!q||p.path?.length&&!q.path?.length)put('ship',p.at,{v:.45,gap:3})})
  return l
 }

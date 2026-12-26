@@ -63,7 +63,7 @@ export function lie(s){
  const [X0,Y0]=originOf(s.src||s) // mountains keep their shape when the board shifts
  const {occ}=derive(s),wet=g=>g=='~'||g=='?'
  const land=(x,y)=>x<0||y<0||x>=W||y>=H||wet(s.t[y*W+x])?0:1,bed=(x,y)=>{if(x<0||y<0||x>=W||y>=H)return 0;const i=y*W+x;return s.t[i]=='='||wet(s.t[i])&&side(i).some(j=>s.t[j]=='=')?1:0}
- const rock=new Uint8Array(W*H);for(let i=0;i<W*H;i++)rock[i]=(s.t[i]=='^'||s.t[i]=='*')&&occ[i]<0&&!s.roads[i]?1:0
+ const rock=new Uint8Array(W*H),T=s.t;for(let i=0;i<W*H;i++){const g=T[i];if((g=='^'||g=='*')&&occ[i]<0&&!s.roads[i])rock[i]=1}
  const blend=(f,x,y)=>{const a=x-.5,b=y-.5,i=Math.floor(a),j=Math.floor(b),u=a-i,v=b-j;return (f(i,j)*(1-u)+f(i+1,j)*u)*(1-v)+(f(i,j+1)*(1-u)+f(i+1,j+1)*u)*v}
  // the distance from a point to the nearest ground that is no mountain
  const inside=(x,y)=>{let d=4.5;const i=Math.floor(x),j=Math.floor(y);for(let r=0;r<=4&&r-1<d;r++)for(let b=j-r;b<=j+r;b++)for(let a=i-r;a<=i+r;a++){if(Math.max(Math.abs(a-i),Math.abs(b-j))!=r||a>=0&&b>=0&&a<W&&b<H&&rock[b*W+a])continue;d=Math.min(d,Math.hypot(Math.max(a-x,0,x-a-1),Math.max(b-y,0,y-b-1)))}return d}

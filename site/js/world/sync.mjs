@@ -32,6 +32,15 @@ export function patch(o,ops){
  return o
 }
 
+// The long lists of a state as a page keeps them, made again only after a message that touched them (touched). While the
+// land stays as it is, every new state carries the very same t, isle and seen, so whoever works through the whole sea can
+// tell with === that there is nothing to do. Nobody may write into them.
+export class Maps{
+ of=null
+ touched(ops){if(!ops||ops.some(([p])=>!p.length||p[0]=='t'||p[0]=='isle'))this.of=null}
+ take({t,isle}){if(this.of!==t){this.of=t;this.kept={t:t.join(''),isle:isle.slice(),seen:t.map(ch=>ch!='?')}}return this.kept}
+}
+
 // A map is mostly the same tile again and again. runs: [value, how many, value, how many …] for a long list; unruns
 // gives the list back, and leaves alone what is a list or a string of tiles already.
 export function runs(a){const out=[];let n=0;for(let i=0;i<a.length;i+=n){for(n=1;i+n<a.length&&a[i+n]===a[i];)n++;out.push(a[i],n)}return {runs:out}}

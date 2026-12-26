@@ -5,7 +5,7 @@
 // four can run side by side. All play one kept world (testworld.mjs); tools/soak.mjs plays drawn ones.
 import {compare,traderPays,charm,hullOf,waterside,heldBack,uses,needless,surplus,purse,KIT,kitPort,giveable,foot,haulage,output,standing,reckoned,efficiency,strained,gradeAt,ROADS,spirits,wares,brandOf,relish,cellar,cargoRoom,join,islands,advance,act,canBuild,derive,census,dockedAt,route,near,side,xy,W,H,N,buildings,footprint,MINUTE,finance,BEACON,size,tiers,levels,suggestOrders,rates,suggestRoutes,quality,claims,usable,fit,widen,shift,coastal,docks,migrate,average,pierAt,fieldsFor,TRADER,costOf,canUpgrade,planRoad,box,capOf,dishes,cheer,mood,goodwill,open as mayJoin,foods,GROW,goods,priceAt,traderAsks,settleIn,trail} from '../site/js/world/rules.mjs'
 import {fresh} from './testworld.mjs' // always the same chart; worlds that people start are drawn: `drawn`
-import {pack,unpack,unruns} from '../site/js/world/sync.mjs'
+import {pack,unpack,unruns,Maps,patch,diff} from '../site/js/world/sync.mjs'
 import {fresh as drawn} from '../site/js/world/rules.mjs'
 import {sow,PRIMARY,VEIN,GEN} from '../site/js/world/mapgen.mjs'
 import * as Flat from '../site/js/board/flat.mjs'
@@ -967,6 +967,12 @@ console.log('Multiplayer rules ok')
  {
  const A=drawn(5,sow({seed:5})),run=(s,n)=>{for(let k=0;k<n;k++)advance(s)};A.rivals=2;act(A,{kind:'join',name:'Ann',village:true});run(A,900)
  const B=structuredClone(A);shift(B,3,1,1);B.sea.max=1;run(A,700);run(B,700);shift(A,3,1,1);A.sea.max=1;A.ver=B.ver;assert.deepEqual(JSON.parse(JSON.stringify(A)),JSON.parse(JSON.stringify(B)))
+ }
+ // a page makes its long lists again only when a message touched them, and then never misses it
+ {
+ const srv={t:['~','T','.'],isle:[-1,0,0],b:{},tick:1},page=structuredClone(srv),M=new Maps,was=M.take(page),send=f=>{const old=structuredClone(srv);f();const ops=JSON.parse(JSON.stringify(diff(old,srv)));patch(page,ops);M.touched(ops);return M.take(page)}
+ assert.deepEqual([was.t,was.isle,was.seen],['~T.',[-1,0,0],[true,true,true]]);assert.equal(send(()=>srv.tick++),was)
+ const cut=send(()=>srv.t[1]='.');assert.notEqual(cut,was);assert.equal(cut.t,'~..');assert.equal(was.t,'~T.');assert.deepEqual(send(()=>srv.isle[0]=0).isle,[0,0,0]);assert.deepEqual(was.isle,[-1,0,0])
  }
  // so do its looks: trees and the shape of the hills count from home, in the tile's own number on a board of one square
  {

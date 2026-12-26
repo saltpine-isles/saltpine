@@ -26,7 +26,7 @@ export function anchor(q,a,n,rot){
  const [w,h]=size(n,rot),[x,y]=xy(a),[p,r]=spin(q,x,y),[u,v]=spin(q,x+w-1,y+h-1)
  return at(Math.min(p,u),Math.min(r,v))
 }
-let last={}
+let last={},land={} // land: the three maps turned, kept while the real ones are the same
 // state s seen from side q: a full copy where drawing looks, sharing what does not move. from maps
 // its tiles back to the real ones, was its buildings, src is the real state.
 export function turned(s,q){
@@ -38,8 +38,11 @@ export function turned(s,q){
  const b={},was={}
  for(const [a,o] of Object.entries(s.b)){const j=anchor(q,+a,o.n,o.rot);move[a]=j;was[j]=+a;b[j]={...o,rot:((o.rot||0)+q)%4}}
  const ship=p=>({...p,at:to[p.at],path:(p.path||[]).map(i=>to[i]),...(p.goal!=null?{goal:to[p.goal]}:{})})
- const t=Array(N);for(let i=0;i<N;i++)t[to[i]]=s.t[i]
- const out={...s,src:s,q,from,was,t:t.join(''),isle:grid(s.isle,Int16Array),seen:grid(s.seen,Uint8Array),b,roads:keys(s.roads),young:keys(s.young),ships:s.ships.map(ship),merchant:s.merchant&&ship(s.merchant)}
+ if(land.q!==q||land.t!==s.t||land.isle!==s.isle||land.seen!==s.seen||typeof s.t!='string'){
+  const t=Array(N);for(let i=0;i<N;i++)t[to[i]]=s.t[i]
+  land={q,t:s.t,isle:s.isle,seen:s.seen,out:{t:t.join(''),isle:grid(s.isle,Int16Array),seen:grid(s.seen,Uint8Array)}}
+ }
+ const out={...s,src:s,q,from,was,...land.out,b,roads:keys(s.roads),young:keys(s.young),ships:s.ships.map(ship),merchant:s.merchant&&ship(s.merchant)}
  const occ=new Int32Array(N).fill(-1);for(let i=0;i<N;i++)if(D.occ[i]>=0)occ[to[i]]=move[D.occ[i]]
  const set=x=>new Set([...x].map(i=>to[i])),by=(o,f)=>Object.fromEntries(Object.entries(o).map(([a,v])=>[move[a],f(v)]))
  derived(out,{occ,net:grid(D.net,Uint8Array),conn:new Set([...D.conn].map(a=>move[a])),fields:by(D.fields,l=>l.map(i=>to[i])),forest:by(D.forest,n=>n),

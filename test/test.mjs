@@ -970,10 +970,11 @@ console.log('Multiplayer rules ok')
  }
  // so do its looks: trees and the shape of the hills count from home, in the tile's own number on a board of one square
  {
- const {Town,lie,GRID}=await import('../site/js/world/town.mjs'),{homeNo,originOf}=await import('../site/js/world/rules.mjs')
- const s=drawn(5,sow({seed:5}));fit(s);assert.equal(homeNo(4321),4321)
- const looks=()=>{const [X,Y]=originOf(s),T=new Town(s),L=lie(s),out=[];for(let y=0;y<160;y+=3)for(let x=0;x<160;x+=3){const i=(y+Y)*W+x+X;if(s.t[i]=='T')out.push(T.wood(i).map(t=>[+(t.x-X).toFixed(6),+(t.y-Y).toFixed(6),+t.k.toFixed(6),t.seed]));if(s.t[i]=='^')out.push(+L.at((x+X+.5)*GRID,(y+Y+.5)*GRID).toFixed(6))}return out}
+ const {Town,lie,GRID,moreOf}=await import('../site/js/world/town.mjs'),{homeNo,originOf}=await import('../site/js/world/rules.mjs')
+ const s=drawn(5,sow({seed:5}));act(s,{kind:'join',name:'Ann',village:true});for(let k=0;k<200;k++)advance(s);assert.equal(homeNo(4321),4321)
+ const looks=()=>{const [X,Y]=originOf(s),T=new Town(s),L=lie(s),out=[];for(const i in s.b)if(s.b[i].n=='house')out.push(moreOf(s,+i));for(let y=0;y<160;y+=3)for(let x=0;x<160;x+=3){const i=(y+Y)*W+x+X;if(s.t[i]=='T')out.push(T.wood(i).map(t=>[+(t.x-X).toFixed(6),+(t.y-Y).toFixed(6),+t.k.toFixed(6),t.seed]));if(s.t[i]=='^')out.push(+L.at((x+X+.5)*GRID,(y+Y+.5)*GRID).toFixed(6))}return out}
  const was=looks();shift(s,3,1,1);fit(s);assert.ok(was.length>50);assert.deepEqual(looks(),was)
+ for(let i=0;i<N;i+=997){const k=moreOf(s,i,{n:'house'});assert.ok(k>=1&&k<=13)}
  }
  console.log('Worlds ok')
 }

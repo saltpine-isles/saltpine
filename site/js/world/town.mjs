@@ -14,7 +14,7 @@ export const modelOf=(s,i,o=s.b[i])=>buildings[o.n].joins?o.n+'-'+joined(s,i,o):
 // its turn at that model's looks: its own, unless it keeps one from before the list grew (rules.mjs, pin)
 export const turnOf=(s,i,o=s.b[i])=>o.kept&&modelOf(s,i,o).replace(/-b$/,'')==o.kept[0]?o.kept[1]:o.v||0
 // which small thing of its own a house has (1 to 13, 0 for none): the same for good, and never its neighbours'
-export const moreOf=(s,i,o=s.b[i])=>{if(o.n!='house'||o.trade)return 0;const [x,y]=xy(i),[X,Y]=originOf(s);return 1+((((x-X>>1)+(y-Y>>1)*5+(s.isle[i]+1)*3)%13)+13)%13} // counted from home
+export const moreOf=(s,i,o=s.b[i])=>{if(o.n!='house'||o.trade)return 0;const [x,y]=xy(i),[X,Y]=originOf(s);return 1+(((x-X>>1)+(y-Y>>1)*5+(s.isle[i]+1)*3)%13+13)%13} // counted from home, which may lie east or south of it
 const pierSide=(s,i,o)=>{const [w,h]=size(o.n,o.rot),far=!s||s.t[i]!='~';return w>h?far?0:2:far?1:3}
 export const sideOf=(s,i,o=s.b[i])=>o.n=='fishery'||o.n=='pearler'?pierSide(s,i,o):buildings[o.n].joins?0:(o.rot||0)%4
 // What the buildings by the sea put out on the water (rules.mjs, waterside): the tile → {a, id, v, side}. A world the

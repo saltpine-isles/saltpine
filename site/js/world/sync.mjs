@@ -52,5 +52,8 @@ export function unruns(o,most=1e7){
 }
 // A world for a file or a message, its three maps (terrain, islands, what is charted) short, and back again
 const MAPS=['t','isle','seen']
-export const pack=s=>({...s,...Object.fromEntries(MAPS.filter(k=>s[k]).map(k=>[k,runs(s[k])]))})
-export const unpack=s=>s&&typeof s=='object'?Object.assign(s,Object.fromEntries(MAPS.filter(k=>s[k]).map(k=>[k,unruns(s[k])]))):s
+export const pack=s=>charted({...s,...Object.fromEntries(MAPS.filter(k=>s[k]).map(k=>[k,runs(s[k])]))})
+// what every company has charted for itself, where there is fog (rules.mjs, chartOf), is short in every world
+export const charted=s=>s.charts?{...s,charts:Object.fromEntries(Object.entries(s.charts).map(([c,l])=>[c,l.runs?l:runs(l)]))}:s
+export const uncharted=s=>{for(const c in s?.charts)s.charts[c]=unruns(s.charts[c]);return s}
+export const unpack=s=>s&&typeof s=='object'?Object.assign(s,Object.fromEntries(MAPS.filter(k=>s[k]).map(k=>[k,unruns(s[k])])),uncharted(s)):s

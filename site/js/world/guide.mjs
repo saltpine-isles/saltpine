@@ -20,7 +20,7 @@ export function villageSite(s,isles){
 // builds the village for company id, whose ship lies at the site's own anchorage
 export function startVillage(s,id,{k,v}){
  const p=s.ships.findLast(p=>p.owner===id),co=s.co[id],I=s.isles[k],build=(name,i,rot=0)=>act(s,{who:id,kind:'build',name,i,rot}),cut=j=>{if(s.t[j]=='T'&&derive(s).occ[j]<0)act(s,{who:id,kind:'remove',i:j})}
- reveal(s,v.i,14);build('hall',v.i)
+ reveal(s,v.i,14,id);build('hall',v.i)
  for(const g in p.cargo){I.stock[g]=(I.stock[g]||0)+p.cargo[g];delete p.cargo[g]} // the rest of her cargo goes ashore
  for(const q of v.plan){
   // every road is laid, also the one the market will want, so that whatever is built is linked

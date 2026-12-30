@@ -310,7 +310,7 @@ export function shift(s,m,x,y){
  const to=i=>{if(i==null||i<0)return i;const u=i%w,a=u+dx,b=(i-u)/w+dy;return a<0||b<0||a>=n||b>=n?-1:b*n+a}
  const grid=(a,none)=>{const out=Array(n*n).fill(none);for(let i=0;i<a.length;i++)if(a[i]!==none){const j=to(i);if(j>=0)out[j]=a[i]}return out}
  const keys=o=>Object.fromEntries(Object.entries(o).map(([i,v])=>[to(+i),v]))
- s.t=grid(s.t,'?');s.isle=grid(s.isle,-1);s.seen=grid(s.seen,false);s.home=to(s.home)
+ s.t=grid(s.t,'?');s.isle=grid(s.isle,-1);s.seen=grid(s.seen,false);for(const c in s.charts)s.charts[c]=grid(s.charts[c],false);s.home=to(s.home)
  s.b=keys(s.b);s.roads=keys(s.roads);if(s.young)s.young=keys(s.young)
  for(const p of [...s.ships,s.merchant]){p.at=to(p.at);if(p.path)p.path=p.path.map(to);if(p.goal!=null)p.goal=to(p.goal);if(p.across)p.across=p.across.map(to);if(p.errand)p.errand={...p.errand,to:to(p.errand.to)}}
  for(const c of Object.values(s.co)){
@@ -327,7 +327,7 @@ export function widen(s,x,y){
  const put=(now,lo,hi)=>Math.min(Math.max(now,-lo),m-1-hi),X=put(S.x,x0,x1),Y=put(S.y,y0,y1)
  if(m!==S.m||X!==S.x||Y!==S.y)shift(s,m,X,Y);else fit(s)
  const left=(X+x)*CELL,top=(Y+y)*CELL
- for(let v=top;v<top+CELL;v++)for(let u=left;u<left+CELL;u++){const i=v*W+u;s.t[i]='~';s.isle[i]=-1;s.seen[i]=false}
+ for(let v=top;v<top+CELL;v++)for(let u=left;u<left+CELL;u++){const i=v*W+u;s.t[i]='~';s.isle[i]=-1;s.seen[i]=false;for(const c in s.charts)s.charts[c][i]=false}
  square(s,s.seed||0,{x,y,left,top})
  s.sea={...s.sea,open:[...s.sea.open,[x,y]]};s.ver++
  return true
@@ -357,23 +357,38 @@ function horizon(s){
  }
 }
 const OFFING=3 // tiles of sea charted round an island somebody settles
-export function reveal(s,i,r){const l=near(i,r).filter(j=>!s.seen[j]);if(l.length){for(const j of l)s.seen[j]=true;surround(s,l)}}
+// What company c has charted. Usually everyone shares one chart, s.seen. Where the host keeps fog (host.mjs, fog) there is
+// s.charts, with one for every player's company; s.seen is then what anybody has seen, and the chart of the companies the
+// computer plays.
+export const chartOf=(s,c)=>s.charts&&Object.hasOwn(s.charts,c)?s.charts[c]:s.seen
+export const knows=(s,c,k)=>{if(!s.charts)return true;const seen=chartOf(s,c);return lands(s)[k].some(j=>seen[j])}
+// company c charts these tiles, and what they shut in
+export function chart(s,list,c){
+ const own=chartOf(s,c),fresh_=list.filter(j=>!own[j])
+ if(!fresh_.length)return
+ for(const j of fresh_)own[j]=true
+ const shut=surround(own,fresh_)
+ if(own===s.seen)return
+ const l=[...fresh_,...shut].filter(j=>!s.seen[j]);for(const j of l)s.seen[j]=true;surround(s.seen,l)
+}
+export const reveal=(s,i,r,c)=>chart(s,near(i,r),c)
 // Sailing round something charts it: haze shut in by charted tiles on every side clears, up to POCKET
 // tiles at once (even the big island and the water about it fits; the rest of the world, once ringed, does not).
 // list: the tiles just charted. What reaches the edge of the map is not shut in.
 export const POCKET=4500
-function surround(s,list){
- const done=new Set()
+function surround(seen,list){
+ const done=new Set(),shut=[]
  for(const i of list)for(const a of side(i)){
- if(s.seen[a]||done.has(a))continue
+ if(seen[a]||done.has(a))continue
  const pool=[a],here=new Set(pool);let open=false
  for(let k=0;k<pool.length&&!open;k++){
  const n=side(pool[k]);if(n.length<4||pool.length>POCKET){open=true;break}
- for(const j of n)if(!s.seen[j]&&!here.has(j)){if(done.has(j)){open=true;break}here.add(j);pool.push(j)}
+ for(const j of n)if(!seen[j]&&!here.has(j)){if(done.has(j)){open=true;break}here.add(j);pool.push(j)}
  }
  for(const j of pool)done.add(j)
- if(!open)for(const j of pool)s.seen[j]=true
+ if(!open)for(const j of pool){seen[j]=true;shut.push(j)}
  }
+ return shut
 }
 // Roads come in three grades, kept as the number in s.roads: dirt, gravel, cobbles. A better one is quicker underfoot.
 // pace: tiles a trading cart covers in a tick; walk: how a person gets on, against 1 on open grass (the walk, and the
@@ -394,6 +409,7 @@ export function join(s,name,color,style,where,village=false){
  const id='c'+(Object.keys(s.co).filter(c=>!s.co[c].ai).length+1)
  const used=Object.values(s.co).map(c=>c.color)
  s.co[id]={name,color:colors.includes(color)&&!used.includes(color)?color:freeColor(used),coin:SHIP.coin,level:0,...(Object.hasOwn(cultures,style)?{style}:{}),fin:{cur:{},last:{}}}
+ if(s.charts)s.charts[id]=Array(N).fill(false)
  const taken=new Set(s.ships.filter(p=>!p.sold).map(p=>s.isle[nearestLand(s,p.at)]))
  // the largest free start island, else the largest free one
  const land=s.isles.map(()=>0);for(const k of s.isle)if(k>=0)land[k]++
@@ -403,7 +419,8 @@ export function join(s,name,color,style,where,village=false){
  // with a village to begin with: on the first of them that has a place for one
  const site=village?villageSite(s,open):null,spot=site?site.v.ship:open.length?shore(s,open[0]):s.merchant.at
  launch(s,id,spot,{...SHIP.kit},true)
- reveal(s,spot,10)
+ reveal(s,spot,10,id)
+ if(s.charts)for(const [a,o] of Object.entries(s.b))if(o.n=='beacon')reveal(s,+a,8,id) // the Great Beacon is everyone's
  note(s,name+' joins the archipelago')
  if(site)startVillage(s,id,site);else if(village)note(s,'No room here for a village to begin with: place your hall yourself',id)
  settle(s) // the companies the server plays (ai.mjs) are there from the first player on
@@ -518,10 +535,10 @@ export function coastal(s,j,known=()=>true){
 // the offshore part of a set of water tiles, or the whole set when all of it is coastal
 function offshore(s,set){const o=[...set].filter(j=>!coastal(s,j));return o.length?new Set(o):set}
 // a charted water tile a ship is sent to: itself when offshore, else the nearest offshore water within 2
-function anchorage(s,i,taken=new Set()){
+function anchorage(s,i,taken=new Set(),c){
  if(!coastal(s,i)&&!taken.has(i))return i
  const [x,y]=xy(i),d=j=>{const [u,v]=xy(j);return Math.hypot(u-x,v-y)}
- const water=near(i,3).filter(j=>s.seen[j]&&s.t[j]=='~'&&!taken.has(j)).sort((a,b)=>d(a)-d(b)||a-b)
+ const seen=chartOf(s,c),water=near(i,3).filter(j=>seen[j]&&s.t[j]=='~'&&!taken.has(j)).sort((a,b)=>d(a)-d(b)||a-b)
  return water.find(j=>d(j)<=2.9&&!coastal(s,j))??water.find(j=>!coastal(s,j))??water[0]??i
 }
 // Two ships never rest on one tile. A ship claims the tile its path ends on (or the one it is on);
@@ -633,6 +650,8 @@ export function quality(s,a){
 // residents by tier; pass a company id or leave it out for the whole archipelago, meaning the
 // players' companies: the neighbour's people do not count toward the beacon
 export function census(s,c){
+ // a page that sees only part of the world is told the numbers of the rest (host.mjs, snapshot)
+ if(s.tally){const by=[0,0,0];for(const id in s.tally)if(c==null?!s.co[id]?.ai:id===c)s.tally[id].by.forEach((n,k)=>by[k]+=n);return {by,all:by[0]+by[1]+by[2],atLeast:t=>by.slice(t).reduce((a,b)=>a+b,0)}}
  const by=[0,0,0]
  for(const [a,o] of Object.entries(s.b))if(o.n=='house'&&(c==null?!s.co[owner(s,+a)]?.ai:owner(s,+a)===c))by[o.tier]+=o.pop
  return {by,all:by[0]+by[1]+by[2],atLeast:t=>by.slice(t).reduce((a,b)=>a+b,0)}
@@ -663,13 +682,14 @@ export function canBuild(s,c,n,i,rot=0){
  if(!unlocked(s,c,n))return {err:d.beacon?'Opens at '+BEACON.merchants+' merchants across the archipelago':d.after?'Opens once the Great Beacon is lit':'Unlocks at '+levels[d.lvl].name}
  if(!Number.isInteger(i)||i<0||i>=N)return {err:'Choose a charted tile'}
  // a stone house may take the place of a wooden one: that is an upgrade
- if(d.over){const a=derive(s).occ[i];if(a>=0&&s.b[a].n==d.over){const u=canUpgrade(s,c,a);return {...u,tiles:footprint(a,s.b[a].n,s.b[a].rot),over:a}}}
+ const seen=chartOf(s,c)
+ if(d.over){if(s.charts&&!seen[i]&&!co.ai)return {err:'Uncharted',tiles:footprint(i,n,rot)||[i],bad:true};const a=derive(s).occ[i];if(a>=0&&s.b[a].n==d.over){const u=canUpgrade(s,c,a);return {...u,tiles:footprint(a,s.b[a].n,s.b[a].rot),over:a}}}
  const tiles=footprint(i,n,rot)
  if(!tiles)return {err:'Off the map'}
  // a fishery stands with one foot on land and one in the sea; its island is that of the land foot
  const D=derive(s),pier=d.site=='pier',k=pier?s.isle[tiles.find(j=>s.t[j]!='~')]??-1:s.isle[i]
  for(const j of tiles){
- if(!s.seen[j]&&!co.ai)return {err:'Uncharted',tiles,bad:true}
+ if(!seen[j]&&!co.ai)return {err:'Uncharted',tiles,bad:true}
  if(pier&&s.t[j]=='~'){if(D.occ[j]>=0)return {err:'Site occupied',tiles,bad:true};continue}
  if(k<0||s.isle[j]!==k)return {err:pier?'Needs one end on the beach':s.isle[j]>=0&&k>=0?'Crosses the border to '+s.isles[s.isle[j]].name:'Reaches out over the sea',tiles,bad:true}
  if(D.occ[j]>=0||s.roads[j])return {err:'Site occupied',tiles,bad:true}
@@ -786,8 +806,8 @@ export function planRoad(s,c,a,b){
  const joined=[...new Set(f.flatMap(side))].filter(j=>D.net[j]);return joined.length?joined:f
  }
  const from=new Set(reach(a,b)),to=new Set(reach(b,a)),ends=new Set([...from,...to])
- const step=j=>{
- if(!s.seen[j]||s.isle[j]!==k)return 0
+ const seen=chartOf(s,c),step=j=>{
+ if(!seen[j]||s.isle[j]!==k)return 0
  if(s.roads[j])return .25
  if(D.occ[j]>=0)return ends.has(j)?.1:0
  return {'.':works.has(j)?2:1,T:3,'=':6}[s.t[j]]||0
@@ -944,8 +964,10 @@ function act_(s,c){
  if(c.kind=='join')return join(s,c.name,c.color,c.style,c.where,c.village===true)
  if(!co)err('Join a company first')
  const ship=()=>{const p=s.ships[c.ship];if(!p||p.owner!==who)err('Choose one of your ships');return p}
+ // what lies in the dark is not told, not even by a refusal
+ const seen=chartOf(s,who),lit=i=>!s.charts||co.ai||seen[i]
  const mineAt=i=>{
- const a=derive(s).occ[i]
+ const a=lit(i)?derive(s).occ[i]:-1
  if(!(a>=0))err('Choose a building')
  if(owner(s,a)!==who)err('That belongs to '+(s.co[owner(s,a)]?.name||'nobody'))
  return a
@@ -969,20 +991,21 @@ function act_(s,c){
  if(d.beacon)o.fund={}
  s.b[c.i]=o;s.ver++
  // the water under a pier belongs to the island while it stands, and ships steer around it
- for(const j of r.tiles)if(s.t[j]=='~'){s.isle[j]=r.k;for(const p of [...s.ships,s.merchant])if(p.path.includes(j))p.path=route(s,p.at,new Set([p.path.at(-1)]),p===s.merchant?false:true)||[]}
+ for(const j of r.tiles)if(s.t[j]=='~'){s.isle[j]=r.k;for(const p of [...s.ships,s.merchant])if(p.path.includes(j))p.path=route(s,p.at,new Set([p.path.at(-1)]),p===s.merchant?false:true,p.owner)||[]}
  if(d.ship){
  // the founding ship unloads what it carries into the new store
  for(const [g,v] of Object.entries(r.ship.cargo)){const n=Math.min(v,d.depot);add(I.stock,g,n);r.ship.cargo[g]-=n;if(!r.ship.cargo[g])delete r.ship.cargo[g]}
  I.owner=who
  // (the island people chart nothing for others: they are there to be found)
- if(!co.folk){const about=lands(s)[r.k].flatMap(j=>near(j,OFFING));for(const q of about)s.seen[q]=true;surround(s,about);note(s,co.name+' claims '+I.name,who)}}
+ if(!co.folk){chart(s,[...new Set(lands(s)[r.k].flatMap(j=>near(j,OFFING)))],who);note(s,co.name+' claims '+I.name,who)}}
  if(d.beacon)note(s,co.name+' lays the Great Beacon foundation on '+I.name+' · every company can contribute')
- if(!co.folk)reveal(s,c.i,d.depot?8:3)
+ if(!co.folk)reveal(s,c.i,d.depot?8:3,who)
+ if(d.beacon)for(const id in s.charts)reveal(s,c.i,8,id) // seen from everywhere: everyone may give to it
  return
  }
  case 'remove':{
  const i=c.i
- if(!int(i,0,N-1))err('Choose a tile')
+ if(!int(i,0,N-1)||!lit(i))err('Choose a tile')
  if(s.roads[i]){if(owner(s,i)!==who)err('Not your road');delete s.roads[i];s.ver++;return}
  if(derive(s).occ[i]<0&&s.t[i]=='T'){
  // clear one forest tile for its timber
@@ -1000,6 +1023,7 @@ function act_(s,c){
  case 'road':{
  // a dragged road, all of it or none
  if(!int(c.a,0,N-1)||!int(c.b,0,N-1))err('Drag from tile to tile')
+ if(!lit(c.a)||!lit(c.b))err('No road can go there')
  const r=planRoad(s,who,c.a,c.b);if(r.err)err(r.err)
  if(!r.tiles.length)err('There is a road already')
  const I=s.isles[r.k]
@@ -1035,7 +1059,7 @@ function act_(s,c){
  // company's island, as anyone may change the shelf; the island people build their own way.
  case 'dress':{
   if(c.world&&c.world!==s.id)err('That house stands in another world')
-  const a=int(c.i,0,N-1)?derive(s).occ[c.i]:-1,o=s.b[a];if(!o)err('That building is no longer there')
+  const a=int(c.i,0,N-1)&&lit(c.i)?derive(s).occ[c.i]:-1,o=s.b[a];if(!o)err('That building is no longer there')
   const of=s.co[owner(s,a)];if(of?.folk)err('The island people build their own way')
   if(c.look==null){delete o.look;delete o.set}else if(typeof c.look!='string'||!/^h[a-z0-9]{4,24}$/.test(c.look))err('That design is not on the shelf');else{o.look=c.look;o.set=1}
   if(owner(s,a)!==who)note(s,co.name+' gives a '+(o.n=='house'?'house':buildings[o.n].name.toLowerCase())+' on '+s.isles[s.isle[a]].name+' a new look')
@@ -1079,7 +1103,7 @@ function act_(s,c){
  const p=ship(),here=p.path.length?-1:dockedAt(s,p.at);if(p.cart)err('A cart cannot carry an outpost over the sea')
  const lack=k=>s.isles[k].name+' lacks '+kitShort(s,k,p).map(g=>buildings.outpost.ship[g]+' '+goods[g].name.toLowerCase()).join(' and ')
  if(c.i==null){if(here<0||s.isles[here].owner!==who)err('Moor at one of your ports first');if(kitShort(s,here,p).length)err(lack(here));loadKit(s,p,here);return}
- if(!int(c.i,0,N-1)||!s.seen[c.i])err('Choose a charted coast')
+ if(!int(c.i,0,N-1)||!seen[c.i])err('Choose a charted coast')
  const k=kitPort(s,who,p),any=islands(s,who).filter(k=>docks(s,k).size)
  if(k<0)err(any.length?'No outpost kit to be had: '+any.map(lack).slice(0,2).join(', '):'You have no port to fetch it from')
  act(s,{kind:'sail',who,ship:c.ship,i:[...docks(s,k)][0]});p.errand={k,to:c.i};p.st='Fetching an outpost kit from '+s.isles[k].name
@@ -1101,7 +1125,7 @@ function act_(s,c){
  if(!int(c.i,0,N-1))err('Choose a place to '+(p.cart?'go':'sail')+' to')
  if(p.cart){
  // onto a road, or to the door of that island's store
- const k=s.seen[c.i]?s.isle[c.i]:-1,lamp=s.seen[c.i]&&s.b[derive(s).occ[c.i]]?.n=='beacon'?derive(s).occ[c.i]:-1;footing(s,p)
+ const k=seen[c.i]?s.isle[c.i]:-1,lamp=seen[c.i]&&s.b[derive(s).occ[c.i]]?.n=='beacon'?derive(s).occ[c.i]:-1;footing(s,p)
  if(k<0)err('A cart keeps to the roads')
  if(lamp>=0&&!foot(s,lamp).size)err('No road touches the Great Beacon yet')
  const path=s.roads[c.i]?trail(s,p.at,new Set([c.i])):lamp>=0?trail(s,p.at,unclaimed(s,foot(s,lamp),p)):drive(s,p,k)
@@ -1114,27 +1138,27 @@ function act_(s,c){
  // off that stretch of coast when the island has none.
  const taken=claims(s,p),k=s.isle[c.i]
  let to
- if(!s.seen[c.i])to=new Set([c.i])
+ if(!seen[c.i])to=new Set([c.i])
  else if(s.t[c.i]=='~'){
  // in a port's water, the nearest free berth of that port, so the ship is still moored
  const dk=dockedAt(s,c.i),d=j=>{const [x,y]=xy(j),[u,v]=xy(c.i);return Math.hypot(x-u,y-v)}
- to=new Set([dk>=0&&(coastal(s,c.i)||taken.has(c.i))?[...berths(s,dk,p)].sort((a,b)=>d(a)-d(b)||a-b)[0]:anchorage(s,c.i,taken)])
+ to=new Set([dk>=0&&(coastal(s,c.i)||taken.has(c.i))?[...berths(s,dk,p)].sort((a,b)=>d(a)-d(b)||a-b)[0]:anchorage(s,c.i,taken,who)])
  }
  else if(k>=0&&docks(s,k).size)to=berths(s,k,p)
- else{to=unclaimed(s,offshore(s,new Set(near(c.i,3).filter(j=>s.seen[j]&&s.t[j]=='~'))),p);if(!to.size)err('No water near there')}
- const path=s.seen[c.i]?passage(s,p,to):route(s,p.at,to,'explore')
- if(!s.seen[c.i])delete p.across
+ else{to=unclaimed(s,offshore(s,new Set(near(c.i,3).filter(j=>seen[j]&&s.t[j]=='~'))),p);if(!to.size)err('No water near there')}
+ const path=seen[c.i]?passage(s,p,to):route(s,p.at,to,'explore',who)
+ if(!seen[c.i])delete p.across
  if(!path)err('No sea route')
- p.path=path;p.route.on=false;p.goal=s.seen[c.i]?null:c.i
- p.st=!path.length?'At anchor':p.goal!=null?'Exploring':k>=0&&s.seen[c.i]&&s.t[c.i]!='~'&&docks(s,k).size?'Bound for '+s.isles[k].name:'Sailing';return
+ p.path=path;p.route.on=false;p.goal=seen[c.i]?null:c.i
+ p.st=!path.length?'At anchor':p.goal!=null?'Exploring':k>=0&&seen[c.i]&&s.t[c.i]!='~'&&docks(s,k).size?'Bound for '+s.isles[k].name:'Sailing';return
  }
  case 'anchor':{
  // stop where she is; on a tile another ship rests on, move to the nearest free water
  const p=ship()
  p.route.on=false;p.goal=null;delete p.across;delete p.errand;delete p.want
  if(p.cart){p.path=[];p.st='Standing by';return}
- const taken=claims(s,p),to=taken.has(p.at)?anchorage(s,p.at,taken):p.at
- p.path=to===p.at?[]:route(s,p.at,new Set([to]),true)||[]
+ const taken=claims(s,p),to=taken.has(p.at)?anchorage(s,p.at,taken,who):p.at
+ p.path=to===p.at?[]:route(s,p.at,new Set([to]),true,who)||[]
  p.st=p.path.length?'Sailing':'At anchor';return
  }
  case 'cargo':{
@@ -1156,7 +1180,7 @@ function act_(s,c){
  if(!Array.isArray(stops)||stops.length>Math.max(hullOf(p).stops,c.on?0:p.route.stops.length))err('A '+hullOf(p).name.toLowerCase()+'’s route has '+hullOf(p).stops+(p.cart?' stops':' harbors')+' at most')
  const pick=o=>Object.fromEntries(Object.entries(o||{}).filter(([g,v])=>Object.hasOwn(goods,g)&&int(v,1,999)))
  const clean=stops.map(st=>{
- if(!int(st?.isle,0,s.isles.length-1)||!s.isles[st.isle].owner)err('Stops must be settled islands')
+ if(!int(st?.isle,0,s.isles.length-1)||!s.isles[st.isle].owner||!knows(s,who,st.isle))err('Stops must be settled islands')
  if(st.all!='take'&&st.all!='give')return {isle:st.isle,load:pick(st.load),unload:pick(st.unload)}
  if(s.isles[st.isle].owner!==who)err('Bringing everything home is for your own islands')
  return {isle:st.isle,load:{},unload:{},all:st.all}
@@ -1200,7 +1224,7 @@ function act_(s,c){
  }
  case 'give':{
  // contribute coin or goods to the Great Beacon
- const a=derive(s).occ[c.i]
+ const a=lit(c.i)?derive(s).occ[c.i]:-1
  if(!(a>=0)||s.b[a].n!='beacon')err('Choose the Great Beacon')
  const o=s.b[a],g=c.good,k=s.isle[a]
  if(co.ai)err('The beacon is for the players to light')
@@ -1228,9 +1252,10 @@ function act_(s,c){
 // coastal water (land on any side, diagonals too), so ships keep a tile off the land and only
 // pass close where a channel leaves no other way.
 const STEPS=[[1,0,1],[-1,0,1],[0,1,1],[0,-1,1],[1,1,1.41],[1,-1,1.41],[-1,1,1.41],[-1,-1,1.41]]
-export function route(s,from,targets,fog){
+// c: whose chart it is planned on
+export function route(s,from,targets,fog,c){
  if(targets.has(from))return []
- const explore=fog=='explore',known=j=>!fog||s.seen[j],occ=derive(s).occ
+ const explore=fog=='explore',seen=chartOf(s,c),known=j=>!fog||seen[j],occ=derive(s).occ
  const sea=j=>j>=0&&occ[j]<0&&(known(j)?s.t[j]=='~':explore)
  const shore=j=>coastal(s,j,known)
  // A ship at rest is sailed around where that is not much longer, and a berth with a tile of water between her and
@@ -1294,8 +1319,8 @@ function footing(s,p){
 export const SHORTCUT=1.25
 function passage(s,p,to){
  delete p.across
- const bold=route(s,p.at,to,'explore');if(!bold||bold.every(j=>s.seen[j]))return bold
- const safe=route(s,p.at,to,true),long=path=>path.reduce((t,j,k)=>{const [x,y]=xy(k?path[k-1]:p.at),[u,v]=xy(j);return t+Math.hypot(u-x,v-y)},0)
+ const seen=chartOf(s,p.owner),bold=route(s,p.at,to,'explore',p.owner);if(!bold||bold.every(j=>seen[j]))return bold
+ const safe=route(s,p.at,to,true,p.owner),long=path=>path.reduce((t,j,k)=>{const [x,y]=xy(k?path[k-1]:p.at),[u,v]=xy(j);return t+Math.hypot(u-x,v-y)},0)
  if(safe&&!(long(safe)>=long(bold)*SHORTCUT&&long(safe)-long(bold)>=4))return safe
  p.across=[...to];return bold
 }
@@ -1584,19 +1609,19 @@ function live(s){
 // re-plan an exploring ship from what is charted now. A goal charted as land becomes the water
 // beside it; once the goal is charted the rest is ordinary sailing.
 function explore(s,p){
- const g=p.goal
- if(!s.seen[g]){p.path=route(s,p.at,new Set([g]),'explore')||[]
+ const g=p.goal,c=p.owner,seen=chartOf(s,c)
+ if(!seen[g]){p.path=route(s,p.at,new Set([g]),'explore',c)||[]
  if(!p.path.length){
  // walled off by charted land (the heart of a big island): as near to it as the water goes
  const [x,y]=xy(g),d=j=>{const [u,v]=xy(j);return Math.hypot(u-x,v-y)},taken=claims(s,p)
- const best=s.seen.flatMap((on,j)=>on&&s.t[j]=='~'&&!taken.has(j)&&!coastal(s,j)?[j]:[]).sort((a,b)=>d(a)-d(b)||a-b).slice(0,8).find(j=>route(s,p.at,new Set([j]),true))
- p.path=best!=null&&best!==p.at?route(s,p.at,new Set([best]),true):[]
+ const best=seen.flatMap((on,j)=>on&&s.t[j]=='~'&&!taken.has(j)&&!coastal(s,j)?[j]:[]).sort((a,b)=>d(a)-d(b)||a-b).slice(0,8).find(j=>route(s,p.at,new Set([j]),true,c))
+ p.path=best!=null&&best!==p.at?route(s,p.at,new Set([best]),true,c):[]
  p.st=p.path.length?'Sailing to the coast':'Land ahead';p.goal=null
  }
  return
  }
- const water=s.t[g]=='~'?new Set([anchorage(s,g,claims(s,p))]):unclaimed(s,offshore(s,new Set(near(g,3).filter(j=>s.seen[j]&&s.t[j]=='~'))),p)
- p.path=water.size&&route(s,p.at,water,true)||[]
+ const water=s.t[g]=='~'?new Set([anchorage(s,g,claims(s,p),c)]):unclaimed(s,offshore(s,new Set(near(g,3).filter(j=>seen[j]&&s.t[j]=='~'))),p)
+ p.path=water.size&&route(s,p.at,water,true,c)||[]
  p.st=p.path.length?(s.t[g]=='~'?'Sailing':'Sailing to the coast'):s.t[g]=='~'?'At anchor':'Land ahead'
  p.goal=null
 }
@@ -1632,6 +1657,7 @@ function haul(s,p,st){
 function sailShips(s){
  for(const p of s.ships){
  if(p.sold)continue
+ const seen=chartOf(s,p.owner)
  if(p.cart){
  if(p.path.length&&!drivable(s,p.path[0])){p.path=trail(s,p.at,new Set([p.path.at(-1)]))||[];if(!p.path.length)p.st='The road is gone';continue}
  // run: how far it has come toward the next tile
@@ -1641,14 +1667,14 @@ function sailShips(s){
  }
  if(p.path.length){
  // an explorer re-plans when its lookout charts land across the way ahead
- if(p.goal!=null&&p.path.some(j=>s.seen[j]&&s.t[j]!='~'))explore(s,p)
- if(p.across&&p.path.some(j=>s.seen[j]&&s.t[j]!='~')){
+ if(p.goal!=null&&p.path.some(j=>seen[j]&&s.t[j]!='~'))explore(s,p)
+ if(p.across&&p.path.some(j=>seen[j]&&s.t[j]!='~')){
  p.path=passage(s,p,new Set(p.across))||[]
  if(!p.path.length){p.st='No way through';delete p.across}
  }
  if(!p.path.length)continue
- p.at=p.path.shift();if(!s.co[p.owner]?.folk)reveal(s,p.at,SHIP.sight)
- if(p.goal!=null&&s.seen[p.goal])explore(s,p)
+ p.at=p.path.shift();if(!s.co[p.owner]?.folk)reveal(s,p.at,SHIP.sight,p.owner)
+ if(p.goal!=null&&seen[p.goal])explore(s,p)
  if(!p.path.length)delete p.across
  if(!p.path.length&&!p.route.on&&!['Land ahead','No way through'].includes(p.st)){p.st='At anchor';p.goal=null}
  continue
@@ -1892,7 +1918,7 @@ function spread(s){
  // islands charted before there were orchards
  if(!s.isles.some(I=>I.crops.includes('apple')))for(const I of s.isles)if(['Fertile','Great'].includes(I.kind)||I.kind=='Temperate'&&I.crops.includes('grain'))I.crops.push('apple')
  for(let j=0;j<N;j++){const co=s.co[s.isles[s.isle[j]]?.owner];if(co&&!co.folk)for(const q of near(j,OFFING))s.seen[q]=true}
- surround(s,s.seen.flatMap((on,j)=>on?[j]:[]))
+ surround(s.seen,s.seen.flatMap((on,j)=>on?[j]:[]))
  // companies that came after the colors had run out shared the first one
  const worn=[];for(const c of Object.values(s.co)){if(worn.includes(c.color))c.color=freeColor([...worn,...Object.values(s.co).map(o=>o.color)]);worn.push(c.color)}
  settleIn(s,Object.values(s.b).every(o=>o.v==null));pin(s)
@@ -1900,7 +1926,7 @@ function spread(s){
  if(p.path.length||p.cart||p.sold)continue
  const taken=claims(s,p);if(!coastal(s,p.at)&&!taken.has(p.at))continue
  const k=dockedAt(s,p.at),[x,y]=xy(p.at),d=j=>{const [u,v]=xy(j);return Math.hypot(u-x,v-y)}
- p.at=k>=0?[...berths(s,k,p)].sort((a,b)=>d(a)-d(b)||a-b)[0]:anchorage(s,p.at,taken)
+ p.at=k>=0?[...berths(s,k,p)].sort((a,b)=>d(a)-d(b)||a-b)[0]:anchorage(s,p.at,taken,p.owner)
  }
  return s
 }

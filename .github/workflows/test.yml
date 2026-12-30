@@ -33,3 +33,4 @@ jobs:
         with: {node-version: 22}
       - run: node test/base.mjs
       - run: node test/sea.mjs
+      - run: node test/fog.mjs

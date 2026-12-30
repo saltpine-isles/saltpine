@@ -2,13 +2,16 @@
 // nothing of browsers or networks. In the standalone game it runs in a worker (worker.mjs); a server wraps the same
 // class in HTTP. Pages speak to either through link.mjs and cannot tell which it is.
 //
-// ask({method, path, body}) → {status, type, body}: the paths are the switch at the end of this file.
-// A client is {say(event, text), from}: event is null for a snapshot or 'walk'; from tells people apart (counting tabs of
-// one browser once).
-import {buildings,act,newLook,derive,advance,migrate,fresh,usable,footprint,fit,lands,seaOf,spanOf,N,VERSION,LARGEST} from '../world/rules.mjs'
+// ask({method, path, body, me}) → {status, type, body}: the paths are the switch at the end of this file.
+// A client is {say(event, text), from, me}: event is null for a snapshot or 'walk'; from tells people apart (counting tabs
+// of one browser once).
+// me: on a server, a secret of the browser that asks, as a hash. With it a company belongs to the browsers that founded it
+// or gave its code (doors, below), and each is told what its own company may know. Without it, as when one plays alone,
+// nobody is asked and everyone sees the same.
+import {buildings,act,newLook,derive,census,islands,chartOf,advance,migrate,fresh,usable,footprint,fit,lands,at,seaOf,spanOf,N,VERSION,LARGEST} from '../world/rules.mjs'
 import {sow,SEAS,CELL} from '../world/mapgen.mjs'
 import {Store} from './store.mjs'
-import {diff,runs,unruns,pack as rolled,unpack as unrolled} from '../world/sync.mjs'
+import {diff,runs,unruns,pack as rolled,unpack as unrolled,charted,uncharted} from '../world/sync.mjs'
 import {shelf,Clash} from './shelf.mjs'
 import {pack,parts,unpack} from './share.mjs'
 import {build} from '../config.mjs'
@@ -21,8 +24,10 @@ const named=w=>{w.id??=newId();w.name??='First archipelago';return w}
 const isSave=f=>typeof f=='string'&&/^(saves|autosave)\/[a-z0-9-]+$/.test(f)
 // A world that may grow is kept with its maps short; one that may not is written as ever, for any Saltpine to read. In the
 // store the short ones carry half a version more: a page from before them says that it is too old, and leaves them alone.
-const short=w=>w.sea?rolled(w):w,HALF=VERSION+.5
-const kept=w=>w.sea?{...rolled(w),v:HALF}:w,opened=w=>w?.sea&&(w.v===HALF||w.v===VERSION)?unrolled({...w,v:VERSION}):w
+// Who may play a company, and what each has charted, stays in the host's own files (PRIVATE) and leaves with nobody.
+const PRIVATE=['charts','locks','playing'],bare=w=>{const o={...w};for(const k of PRIVATE)delete o[k];return o}
+const short=w=>w.sea?rolled(bare(w)):bare(w),HALF=VERSION+.5
+const kept=w=>w.sea?{...rolled(w),v:HALF}:charted(w),opened=w=>w?.sea&&(w.v===HALF||w.v===VERSION)?unrolled({...w,v:VERSION}):uncharted(w)
 const wide=w=>Math.max(...Object.values(spanOf(w)).map(([a,b])=>b-a+1)) // squares across that there are
 const json=(o,status=200)=>({status,type:'application/json',body:JSON.stringify(o)}),no=(m,status=400)=>({status,type:'text/plain',body:m})
 
@@ -77,7 +82,7 @@ export function launder(text,most=LARGEST){
  if(!w||Array.isArray(w)||typeof w!='object')throw Error('That file is not a world this Saltpine can read')
  unroll(w,most);if(!usable(w))throw Error('That file is not a world this Saltpine can read')
  if(w.sea)w.sea.max=Math.min(w.sea.max,most)
- fit(w)
+ fit(w);for(const k of PRIVATE)delete w[k]
  for(const c of Object.values(w.co||{}))if(c&&typeof c=='object')for(const k of ['plan','lines','quest','no'])delete c[k] // what computer companies jot down: they think again
  w=disarm(w);try{shapely(w)}catch{throw Error(NOT)}
  for(const c of Object.values(w.co||{})){if(!/^#[0-9a-f]{3,8}$/i.test(c?.color))throw Error(NOT);c.name=String(c.name||'Company').slice(0,24)}
@@ -96,15 +101,16 @@ const empty={n:0,slots:{},list:()=>[],get:()=>null,version:()=>null,act:away,cle
 
 export class Host{
  // most: how many squares of sea across a world may grow to here. kit: the art part, if this copy has one. bring: whether people may bring worlds from their own files; code: the version told to pages, which reload when it changes
- constructor(store,{bring=true,most=LARGEST,log=console.log,code=build,kit=null}={}){
-  this.store=store;this.most=most;this.bring=bring;this.code=code;this.kit=kit;this.clients=new Set();this.last=null;this.seq=0;this.sinceFull=0
+ // fog: every company sees only what it has charted itself. take: whether whole worlds may be taken along as files: they show everything. random: for the codes of companies
+ constructor(store,{bring=true,most=LARGEST,log=console.log,code=build,kit=null,fog=false,take=!fog,random=Math.random}={}){
+  this.fog=fog;this.take=take;this.random=random;this.tries=0;this.store=store;this.most=most;this.bring=bring;this.code=code;this.kit=kit;this.clients=new Set();this.views=new Map()
   const old=opened(store.get('world'))
   // an old copy of the game, left open in some tab, must not take a newer world for a broken one
   if(old?.v>VERSION)throw Error('This page is older than your saved world. Reload it, or try again in ten minutes')
   if(old&&old.v!==VERSION){store.put('autosave/version-'+(old.v||1)+'-'+Date.now(),old);log('Kept a copy of the version '+(old.v||1)+' world')}
   // a world that cannot be opened is set aside, so that the game still starts
   if(old)try{if(!usable(old))throw Error('it is damaged');const g=sow();this.s=named(migrate(old,g.seed,g));derive(this.s)}catch(e){log('Could not open the world: '+e.message);this.s=null;store.put('autosave/set-aside-'+Date.now(),store.get('world'))}
-  this.s??=this.begin({name:'First archipelago'})
+  this.s=this.misty(this.s??this.begin({name:'First archipelago'}))
   this.autoTick=this.s.tick // a restart alone is nothing new to save
   // what people make belongs to no world: loading or starting one leaves it alone
   this.homes=kit?shelf(store,'designs',Date.now,kit.homes):empty
@@ -115,38 +121,105 @@ export class Host{
  start(){this.stop();this.clocks=[setInterval(()=>this.step(),500),setInterval(()=>this.crowd.tell(),100),setInterval(()=>{if(this.s.tick!==this.autoTick){this.autosave();this.autoTick=this.s.tick}},3600e3)]}
  stop(){for(const t of this.clocks||[])clearInterval(t);this.clocks=null}
  // the board does not shift under a game of the walk: the sea grows when it is over
- step(){if(!this.clients.size)return;const g=this.crowd.games?.g;advance(this.s,{still:!!g&&g.phase!='over'});if(this.s.tick%20===0)this.save();this.send()}
+ step(){this.tries=Math.max(0,this.tries-.5);if(!this.clients.size)return;const g=this.crowd.games?.g;advance(this.s,{still:!!g&&g.phase!='over'});if(this.s.tick%20===0)this.save();this.send()}
  save(){this.store.put('world',kept(this.s))}
 
  // --- who is watching ----------------------------------------------------------------------------------------------
- enter(client,walker=null){this.clients.add(client);this.send(true);if(isWalker(walker))this.crowd.enter(walker,client)}
- leave(client,walker=null){if(!this.clients.delete(client))return;if(isWalker(walker))this.crowd.leave(walker,client);this.save();this.send(true)}
+ enter(client,walker=null){this.clients.add(client);this.send(client.me??'');if(isWalker(walker))this.crowd.enter(walker,this.stroller(walker,client))}
+ leave(client,walker=null){if(!this.clients.delete(client))return;if(isWalker(walker))this.crowd.leave(walker,client.strolls??client);this.save();this.send(client.me??'')}
+ // one walker is not told where another is on land that is dark to the first
+ stroller(walker,client){
+  if(!this.s.charts||client.me==null)return client
+  return client.strolls={say:(event,text)=>{
+   const m=JSON.parse(text),seen=this.eyes(client.me);fit(this.s)
+   if(m.at)m.at=Object.fromEntries(Object.entries(m.at).filter(([id,p])=>id===walker||seen[at(Math.floor(p[0]),Math.floor(p[1]))]))
+   client.say(event,JSON.stringify(m))
+  }}
+ }
 
- // Everyone shares one chart: unseen terrain, islands and the trader stay out of what is told. A full snapshot goes out
- // when anyone comes or leaves and once a minute; in between, only what changed since the last message (sync.mjs).
- // Terrain goes out as an array of tiles, so a cleared forest is a few changes and not the whole map.
- snapshot(){
-  // the map is only numbers and letters: a copy will do, and spares it the way through text twice a second
-  const s=fit(this.s),seen=s.seen,t=s.t.map((v,i)=>seen[i]?v:'?'),isle=s.isle.map((v,i)=>seen[i]?v:-1),known=o=>Object.fromEntries(Object.entries(o||{}).filter(([i])=>seen[i]))
-  return {...JSON.parse(JSON.stringify({...s,code:this.code,seen:undefined,t:undefined,isle:undefined,seed:undefined,sown:undefined,home:undefined,late:undefined,
-   co:Object.fromEntries(Object.entries(s.co).map(([id,c])=>[id,c.ai?{...c,...Object.fromEntries(['plan','called','quest','no','lines','looks','lacks'].map(k=>[k,undefined]))}:c])),
-   // what stands, is planted or sails out of everyone's sight stays unknown too
+ // --- whose company is whose ------------------------------------------------------------------------------------------
+ // s.locks: for each company the hashes of the browsers that may play it (keys) and the code that lets another in.
+ // A company without a lock, from a world begun alone or before there were any, belongs to whoever takes it first.
+ // s.playing: which of its companies each browser plays.
+ mine(me,c){return !!this.s.locks?.[c]?.keys.includes(me)}
+ plays(me){const c=me!=null&&Object.hasOwn(this.s.playing||{},me)?this.s.playing[me]:null;return c&&this.s.co[c]&&this.mine(me,c)?c:null}
+ newCode(){const abc='ABCDEFGHJKMNPQRSTUVWXYZ23456789';return Array.from({length:12},(_,k)=>(k&&k%4==0?'-':'')+abc[Math.floor(this.random()*abc.length)]).join('')}
+ enroll(me,c){const l=(this.s.locks??={})[c]??={code:this.newCode(),keys:[]};if(!l.keys.includes(me))l.keys=[...l.keys,me].slice(-40);(this.s.playing??={})[me]=c}
+ pick(me,c){
+  const co=Object.hasOwn(this.s.co,c.who??'')?this.s.co[c.who]:null;if(!co||co.ai)throw Error('No such company')
+  const lock=this.s.locks?.[c.who]
+  if(lock&&!lock.keys.includes(me)){
+   if(this.tries>=20)throw Error('Too many tries. Wait a little.')
+   if(String(c.code??'').toUpperCase().replace(/[^A-Z0-9]/g,'')!==lock.code.replace(/-/g,'')){if(c.code!=null)this.tries++;throw Error(c.code!=null?'That is not the code of '+co.name:co.name+' belongs to somebody else. Its code lets you in')}
+  }
+  this.enroll(me,c.who)
+ }
+ // --- fog ---------------------------------------------------------------------------------------------------------------
+ // A world that comes here from where everyone shared a chart: each company keeps a copy of it, and from then on its own.
+ misty(s){
+  if(!this.fog){delete s.charts;return s}
+  s.charts??={};for(const [id,c] of Object.entries(s.co))if(!c.ai&&!s.charts[id])s.charts[id]=s.seen.slice()
+  return s
+ }
+ // the chart of this browser's company; nothing before it plays one
+ eyes(me){const s=this.s,c=s.charts&&this.plays(me);return !s.charts?s.seen:c?chartOf(s,c):[]}
+
+ // Unseen terrain, islands and the trader stay out of what is told: what nobody has charted, or, where there is fog, what
+ // one's own company has not. A full snapshot goes out when a browser comes or leaves and once a minute; in between, only
+ // what changed since the last message (sync.mjs). Terrain goes out as an array of tiles, so a cleared forest is a few
+ // changes and not the whole map. me: for whom; every browser has a view of its own, and all its tabs share it.
+ snapshot(me=null){
+  const s=fit(this.s),seen=this.eyes(me),t=s.t.map((v,i)=>seen[i]?v:'?'),isle=s.isle.map((v,i)=>seen[i]?v:-1)
+  return {...this.rest(me,seen,isle),t,isle}
+ }
+ // all but the two long lists
+ rest(me,seen,isle){
+  const s=this.s,known=o=>Object.fromEntries(Object.entries(o||{}).filter(([i])=>seen[i])),own=this.plays(me),fog=!!s.charts
+  // an island this company has set eyes on nothing of keeps its number and nothing else, and no news names it
+  const met=new Set();if(fog)for(let i=0;i<isle.length;i++)if(isle[i]>=0)met.add(isle[i])
+  const dark=k=>fog&&!met.has(k)&&!(own&&s.isles[k].owner===own),names=fog?s.isles.filter((_,k)=>dark(k)).map(I=>I.name):[],hush=m=>names.some(n=>m?.includes(n))
+  // where the ships of others are bound is their own affair
+  const abroad=p=>!fog||own&&p.owner===own?{}:{path:p.path?.every(j=>seen[j])?p.path:[],goal:null,across:undefined,want:undefined,errand:undefined,route:{stops:[],on:!!p.route?.on,k:0},...(hush(p.st)?{st:'Sailing'}:{})}
+  // the page is only numbers and letters: a copy will do
+  return JSON.parse(JSON.stringify({...s,code:this.code,seen:undefined,t:undefined,isle:undefined,seed:undefined,sown:undefined,home:undefined,late:undefined,charts:undefined,locks:undefined,playing:undefined,
+   ...(me==null?{}:{you:own,doors:Object.fromEntries(Object.entries(s.co).filter(([,c])=>!c.ai).map(([id])=>[id,this.mine(me,id)?'mine':s.locks?.[id]?'shut':'free']))}),
+   ...(!fog?{}:{isles:s.isles.map((I,k)=>dark(k)?{name:'Uncharted island',kind:'',crops:[],owner:null,stock:{},sell:{},buy:{}}:I),
+    log:s.log.filter(l=>l.c==null?!hush(l.m):l.c===own),
+    tally:Object.fromEntries(Object.keys(s.co).map(id=>[id,{by:census(s,id).by,isles:islands(s,id).length}]))}),
+   co:Object.fromEntries(Object.entries(s.co).map(([id,c])=>[id,c.ai?{...c,...Object.fromEntries(['plan','called','quest','no','lines','looks','lacks'].map(k=>[k,undefined]))}:fog&&id!==own?{...c,guide:undefined}:c])),
+   // what stands, is planted or sails out of sight stays unknown too
    b:Object.fromEntries(Object.entries(s.b).filter(([a,o])=>footprint(+a,o.n,o.rot).some(j=>seen[j]))),roads:known(s.roads),young:known(s.young),
-   ships:s.ships.map(p=>seen[p.at]?{...p,path:p.owner in s.co&&s.co[p.owner].ai?[]:p.path}:{...p,hidden:true,at:s.home,path:[],cargo:{},goal:null,st:'Out of sight'}),
+   ships:s.ships.map(p=>seen[p.at]?{...p,path:p.owner in s.co&&s.co[p.owner].ai?[]:p.path,...abroad(p)}:{...p,hidden:true,at:s.home,path:[],cargo:{},goal:null,st:'Out of sight',...(!fog?{}:{across:undefined,want:undefined,errand:undefined,run:undefined,route:{stops:[],on:false,k:0}})}),
    ...(big=>big?{big,bigFree:s.isles.filter(I=>I.four&&!I.owner).length}:{})(s.isles.find(I=>I.four)?.four),
    merchant:seen[s.merchant.at]?{at:s.merchant.at,cargo:s.merchant.cargo||{},st:s.merchant.st}:null,
    ...(s.brands?{brands:Object.fromEntries(Object.entries(s.brands).filter(([g])=>lands(s)[+g.slice(6)]?.some(i=>seen[i])))}:{}),
-   designs:this.homes.n,looks:this.homes.slots,people:this.persons.n,outfits:this.persons.slots,online:new Set([...this.clients].map(c=>c.from)).size})),t,isle}
+   designs:this.homes.n,looks:this.homes.slots,people:this.persons.n,outfits:this.persons.slots,online:new Set([...this.clients].map(c=>c.from)).size}))
  }
+ // full: true for everybody, or the one browser that gets a full snapshot
  send(full=false){
-  const now=this.snapshot()
-  // when the board has shifted (rules.mjs, shift) every tile has another number: nothing to compare
-  full||=!this.last||++this.sinceFull>=120||this.last.t.length!==now.t.length||JSON.stringify(this.last.sea)!==JSON.stringify(now.sea)
-  const msg=JSON.stringify(full?{seq:this.seq,full:{...now,t:runs(now.t),isle:runs(now.isle)}}:{seq:this.seq,ops:diff(this.last,now)})
-  if(full)this.sinceFull=0
-  this.last=now;this.seq++
-  for(const c of this.clients)c.say(null,msg)
+  const all=new Map();for(const c of this.clients){const k=c.me??'';if(!all.has(k))all.set(k,[]);all.get(k).push(c)}
+  for(const k of this.views.keys())if(!all.has(k))this.views.delete(k)
+  for(const [k,l] of all)this.show(k,l,full===true||full===k)
  }
+ show(key,clients,full){
+  const s=fit(this.s),me=key===''?null:key,own=this.plays(me);let v=this.views.get(key);if(!v)this.views.set(key,v={seq:0,since:0,last:null})
+  // when the board has shifted (rules.mjs, shift) every tile has another number: nothing to compare
+  full||=!v.last||++v.since>=120||v.own!==own||v.last.t.length!==s.t.length||JSON.stringify(v.last.sea)!==JSON.stringify(s.sea)
+  let msg
+  if(full){v.last=this.snapshot(me);v.since=0;v.own=own;msg={seq:v.seq,full:{...v.last,t:runs(v.last.t),isle:runs(v.last.isle)}}}
+  else{
+   // most of it is the map, hardly ever changed: gone through in place, once for each view
+   const seen=this.eyes(me),{t,isle,...was}=v.last,T=s.t,I=s.isle,ops=[]
+   for(let i=0;i<T.length;i++){
+    const on=seen[i],a=on?T[i]:'?',b=on?I[i]:-1
+    if(t[i]!==a)ops.push([['t',i],t[i]=a])
+    if(isle[i]!==b)ops.push([['isle',i],isle[i]=b])
+   }
+   const now=this.rest(me,seen,isle);diff(was,now,[],ops);v.last={...now,t,isle};msg={seq:v.seq,ops}
+  }
+  v.seq++;const text=JSON.stringify(msg);for(const c of clients)c.say(null,text)
+ }
+ get last(){return this.views.get('')?.last??null} // what those playing without a secret were told
 
  // --- worlds: the one being played, named saves and autosaves ------------------------------------------------------
  // An autosave is made every hour and before every load or new world, so no button loses one. A world carries an id
@@ -158,12 +231,12 @@ export class Host{
  autosave(why){this.store.put('autosave/'+slug(this.s.name)+'-'+new Date().toISOString().slice(0,16).replace(/[-:]/g,'').replace('T','-')+(why?'-'+why:''),kept(this.s));this.prune()}
  prune(){const seen=new Set();this.list('autosave').forEach((w,n)=>{if(n>=KEEP&&seen.has(w.id))this.store.del(w.file);seen.add(w.id)})}
  summary(w,file,when){
-  const ok=!!usable(w);return {file,...(ok?{sea:{max:seaOf(w).max,wide:wide(w)}}:{}),...(w.sown?{sown:w.sown}:{}),id:w.id||'w0',name:w.name||'First archipelago',ok,tick:w.tick||0,won:!!w.won,when,
+  const ok=!!usable(w);return {file,...(ok?{sea:{max:seaOf(w).max,wide:wide(w)}}:{}),...(w.sown&&!this.fog?{sown:w.sown}:{}),id:w.id||'w0',name:w.name||'First archipelago',ok,tick:w.tick||0,won:!!w.won,when,
    companies:Object.values(w.co||{}).map(c=>({name:c.name,color:c.color})),pop:Object.values(w.b||{}).reduce((a,o)=>a+(o.pop||0),0)}
  }
  list(dir){return this.store.names(dir+'/').flatMap(f=>{const w=opened(this.store.get(f));return w?[this.summary(w,f,this.store.when(f))]:[]}).sort((a,b)=>b.when-a.when)}
  told(who,m){this.s.log=[{t:this.s.tick,m:(this.s.co[who]?.name||'Someone')+' '+m},...(this.s.log||[])].slice(0,30)}
- swap(w,why){this.autosave(why);this.s=w;this.autoTick=w.tick;this.save();this.last=null;this.send(true);return {id:w.id}}
+ swap(w,why){this.autosave(why);this.s=this.misty(w);this.autoTick=w.tick;this.save();this.views.clear();this.send(true);return {id:w.id}}
  // one world operation; returns the reply, throws a message for the player
  world(c){
   const name=String(c.name||'').trim().slice(0,40),who=this.s.co[c.who]?.name||'Someone'
@@ -198,26 +271,33 @@ export class Host{
   throw Error('Unknown world operation')
  }
 
- // an order from a company
- order(c){
+ // an order from a company. me: the browser that gives it, on a server
+ order(c,me=null){
   const s=this.s,homes=this.homes
+  if(me!=null){
+   if(c.kind=='pick'){this.pick(me,c);this.save();this.send(me);return {ok:true,id:c.who}}
+   if(c.kind!='join'&&!this.mine(me,c.who))throw Error(s.co[c.who]?'That company is not yours to run':'Join a company first')
+   if(c.kind=='code'){if(c.new){s.locks[c.who]={code:this.newCode(),keys:[me]};this.save();this.send()}return {ok:true,id:c.who,code:s.locks[c.who].code}}
+  }
   if(s.co[c.who]?.ai)throw Error('That company plays itself')
   if(c.kind=='dress'&&c.look!=null){
    const h=homes.get(c.look);if(!h||h.out)throw Error('That design is not on the shelf')
    const o=s.b[derive(s).occ[c.i]],B=this.kit.bases[h.design.base];if(o&&!B.of.includes(o.n=='stonehouse'?'house':o.n))throw Error('That design is for a '+B.name.toLowerCase())
   }
   const out=act(s,c)
+  if(me!=null&&c.kind=='join')this.enroll(me,out)
   if(c.kind=='build'||c.kind=='trade')newLook(s,derive(s).occ[c.i],homes.list().filter(h=>h.use&&!h.out&&['house-0','house-0-'+s.co[c.who]?.style].includes(h.design.base)).map(h=>({id:h.id,job:h.design.job})))
   this.save();this.send();return {ok:true,id:out??null}
  }
 
  // --- what pages ask ---------------------------------------------------------------------------------------------------
- ask({method='GET',path,body=''}){
+ ask({method='GET',path,body='',me=null}){
   try{
    fit(this.s) // a world from a file may have been looked at in between
    if(method=='POST'){
     const c=JSON.parse(body)??{};if(path=='act'||path=='world')c.who=typeof c.who=='string'?c.who.slice(0,12):null // a company (on a walk it is a person)
-    if(path=='act')return json(this.order(c))
+    if(path=='world'&&me!=null&&!this.mine(me,c.who))c.who=null
+    if(path=='act')return json(this.order(c,me))
     if(path=='world')return json({ok:true,...this.world(c)})
     if(path=='walk'){if(c.game)this.crowd.play(c.id,c.game,reach=>this.kit.place(this.s,c.game.hall,reach));else this.crowd.take(c);return {status:204,type:null,body:null}}
     if(path=='designs'||path=='people'){const out=(path=='people'?this.persons:this.homes).act(c);this.send();return json({ok:true,...out})}
@@ -228,7 +308,9 @@ export class Host{
    if(path=='people')return json(this.persons.list())
    if(path=='looks')return json(this.homes.slots)
    if(path=='outfits')return json(this.persons.slots)
-   if(path=='worlds')return json({current:this.summary(this.s,null,Date.now()),saves:this.list('saves'),autosaves:this.list('autosave'),keep:KEEP,bring:this.bring,most:this.most})
+   if(path=='worlds')return json({current:this.summary(this.s,null,Date.now()),saves:this.list('saves'),autosaves:this.list('autosave'),keep:KEEP,bring:this.bring,most:this.most,take:this.take})
+   // a whole world shows what nobody has charted yet
+   if(!this.take&&/^(worlds|files)\//.test(path))return no('This server keeps its worlds to itself: a file would show what lies in the fog',403)
    if(path=='worlds/current')return json(short(this.s))
    // a world to take along, with what was made for it (share.mjs)
    const take=path.match(/^files\/(names\/)?(.+)$/);if(take&&(take[2]=='current'||isSave(take[2])&&this.store.has(take[2])))return json(pack(short(take[2]=='current'?this.s:opened(this.store.get(take[2]))),this.homes,this.persons,{names:!!take[1]}))

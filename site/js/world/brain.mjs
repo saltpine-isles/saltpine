@@ -3,7 +3,7 @@
 // busy. It is a fair player: everything goes through act(), so it pays, waits for timber and obeys
 // the charter like anyone. It is no expert: it thinks one step ahead and never tears anything down.
 // ai.mjs uses it for the computer companies; tools/soak.mjs seats it in players' chairs for testing.
-import {lands,strained,gradeAt,ROADS,N,W,xy,near,side,buildings,goods,SHIP,hullOf,tiers,footprint,size,derive,act,route,docks,moorings,claims,unclaimed,dockedAt,barred,finance,flows,islands,pierAt,foods,either,wares,woodsAround,fieldsFor,canUpgrade,services,unlocked,homes,upkeepOf,capOf,coastal,offer,priceAt,beaconOpen,BEACON,giveable,MINUTE} from './rules.mjs'
+import {lands,chartOf,strained,gradeAt,ROADS,N,W,xy,near,side,buildings,goods,SHIP,hullOf,tiers,footprint,size,derive,act,route,docks,moorings,claims,unclaimed,dockedAt,barred,finance,flows,islands,pierAt,foods,either,wares,woodsAround,fieldsFor,canUpgrade,services,unlocked,homes,upkeepOf,capOf,coastal,offer,priceAt,beaconOpen,BEACON,giveable,MINUTE} from './rules.mjs'
 
 const dish=g=>foods[g]&&!['grain','milk'].includes(g)
 const sum=(o,f=x=>x)=>Object.entries(o).reduce((t,[k,v])=>t+f(v,k),0)
@@ -24,10 +24,10 @@ export function survey(s,id,k){
 // --- finding a place -------------------------------------------------------------------
 // how far each open tile of the island is from its roads, and the way there
 function ground(s,id,k){
- const D=derive(s),dist=new Map(),prev=new Map(),q=[],sees=s.co[id].ai
+ const D=derive(s),dist=new Map(),prev=new Map(),q=[],sees=s.co[id].ai,seen=chartOf(s,id)
  // plots of a drafted village that are still to come (ai.mjs) stay free
  const kept=new Set((s.co[id].plan||[]).filter(q=>!q.done).flatMap(q=>[...footprint(q.i,q.n,q.rot)||[],...q.fields||[]]))
- const open=j=>s.isle[j]===k&&(sees||s.seen[j])&&'.T'.includes(s.t[j])&&D.occ[j]<0&&!s.roads[j]&&!kept.has(j)
+ const open=j=>s.isle[j]===k&&(sees||seen[j])&&'.T'.includes(s.t[j])&&D.occ[j]<0&&!s.roads[j]&&!kept.has(j)
  const works=new Set(Object.values(D.fields).flat())
  const groves=new Set(Object.entries(s.b).filter(([a,o])=>s.isle[a]==k&&buildings[o.n].forest).flatMap(([a,o])=>woodsAround(s,D.occ,+a,o.n,o.rot)))
  const step=(n,from,d)=>{if(open(n)&&!dist.has(n)){dist.set(n,d);prev.set(n,from);q.push(n)}}
@@ -63,7 +63,7 @@ function site(s,id,n,k,G,V,toward){
  if(!f.every(q=>G.open(q)&&!G.works.has(q)&&!G.groves.has(q)&&!(ringed&&G.ring.has(q))))continue
  if(d.site=='shore'&&!f.some(q=>side(q).some(w=>s.t[w]=='~')))continue
  trees=f.filter(q=>s.t[q]=='T').length
- }else if(s.t[j]!={forest:'T',rock:'^',ore:'*'}[d.site]||G.D.occ[j]>=0||!s.co[id].ai&&!s.seen[j])continue
+ }else if(s.t[j]!={forest:'T',rock:'^',ore:'*'}[d.site]||G.D.occ[j]>=0||!s.co[id].ai&&!chartOf(s,id)[j])continue
  const at=middle(f);let score=Math.hypot(at[0]-toward[0],at[1]-toward[1])*.5+trees*.5
  if(d.forest){const w=woodsAround(s,G.D.occ,p.i,n,p.rot).filter(q=>n=='logger'||!f.includes(q)).length;if(w<d.forest)continue;score-=Math.min(w,8)*.4}
  if(d.fields){const m=fieldsFor(s,G.D.occ,G.claimed,p.i,n,p.rot).length;if(m<d.fields*.8)continue;score+=(d.fields-m)*3}
@@ -143,7 +143,7 @@ function grove(s,id,k,G,[x,y]){
 // short of timber with no logger to wait for: the nearest tree nobody's work needs, two timber
 function fell(s,id,k,G,[x,y]){
  let best=-1,bd=1e9
- for(const j of tilesOf(s,k))if(s.t[j]=='T'&&G.D.occ[j]<0&&!G.groves.has(j)&&s.young?.[j]==null&&(s.co[id].ai||s.seen[j])){const d=Math.hypot(xy(j)[0]-x,xy(j)[1]-y);if(d<bd){bd=d;best=j}}
+ for(const j of tilesOf(s,k))if(s.t[j]=='T'&&G.D.occ[j]<0&&!G.groves.has(j)&&s.young?.[j]==null&&(s.co[id].ai||chartOf(s,id)[j])){const d=Math.hypot(xy(j)[0]-x,xy(j)[1]-y);if(d<bd){bd=d;best=j}}
  return best>=0&&tried(s,id,{kind:'remove',i:best})
 }
 
@@ -240,7 +240,7 @@ function target(s,id,what){
 }
 // outpost sites on island k with open ground about them, and the water to build each from
 function landings(s,id,k,ship){
- const D=derive(s),taken=claims(s,ship),sees=j=>s.co[id].ai||s.seen[j],out=[]
+ const D=derive(s),taken=claims(s,ship),seen=chartOf(s,id),sees=j=>s.co[id].ai||seen[j],out=[]
  for(const i of tilesOf(s,k)){
  const f=footprint(i,'outpost',0);if(!f||!f.every(j=>s.isle[j]===k&&s.t[j]=='.'&&sees(j)&&D.occ[j]<0)||!f.some(j=>side(j).some(q=>s.t[q]=='~')))continue
  const water=[...new Set(f.flatMap(j=>near(j,3)))].filter(j=>s.t[j]=='~'&&sees(j)&&!taken.has(j)&&!coastal(s,j));if(!water.length)continue
@@ -265,13 +265,13 @@ function settle(s,id,co,home){
  // in sight of a good site: go there and build; still in the haze: sail along the coast
  for(const L of landings(s,id,q.k,p).slice(0,12)){
  if(L.water.has(p.at)){if(tried(s,id,{kind:'build',name:'outpost',i:L.i,rot:0})){delete co.quest;co.lacks=null;return}continue}
- const path=route(s,p.at,L.water,!co.ai);if(path){p.path=path;p.st='Bound for '+s.isles[q.k].name;return}
+ const path=route(s,p.at,L.water,!co.ai,id);if(path){p.path=path;p.st='Bound for '+s.isles[q.k].name;return}
  }
- const land=tilesOf(s,q.k).filter(j=>co.ai||!s.seen[j]);if(!land.length){delete co.quest;return}
+ const land=tilesOf(s,q.k).filter(j=>co.ai||!chartOf(s,id)[j]);if(!land.length){delete co.quest;return}
  q.leg=(q.leg||0)+1;tried(s,id,{kind:'sail',ship:n,i:land[q.leg*37%land.length]})
 }
 function send(s,id,p,k){
- const path=route(s,p.at,unclaimed(s,moorings(s,k),p),!s.co[id].ai)
+ const path=route(s,p.at,unclaimed(s,moorings(s,k),p),!s.co[id].ai,id)
  if(path){p.path=path;p.st='Bound for '+s.isles[k].name}
  return !!path
 }

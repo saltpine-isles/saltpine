@@ -3,15 +3,15 @@
 // class in HTTP. Pages speak to either through link.mjs and cannot tell which it is.
 //
 // ask({method, path, body, me}) → {status, type, body}: the paths are the switch at the end of this file.
-// A client is {say(event, text), from, me}: event is null for a snapshot or 'walk'; from tells people apart (counting tabs
+// A client is {say(event, text), from, me}; the host keeps notes of its own on it: event is null for a snapshot or 'walk'; from tells people apart (counting tabs
 // of one browser once).
 // me: on a server, a secret of the browser that asks, as a hash. With it a company belongs to the browsers that founded it
 // or gave its code (doors, below), and each is told what its own company may know. Without it, as when one plays alone,
 // nobody is asked and everyone sees the same.
-import {buildings,act,newLook,derive,census,islands,chartOf,advance,migrate,fresh,usable,footprint,fit,lands,at,seaOf,spanOf,N,VERSION,LARGEST} from '../world/rules.mjs'
+import {buildings,act,newLook,derive,census,islands,chartOf,changesOf,newlyCharted,advance,migrate,fresh,usable,footprint,fit,lands,at,seaOf,spanOf,N,VERSION,LARGEST,COMPANIES} from '../world/rules.mjs'
 import {sow,SEAS,CELL} from '../world/mapgen.mjs'
 import {Store} from './store.mjs'
-import {diff,runs,unruns,pack as rolled,unpack as unrolled,charted,uncharted} from '../world/sync.mjs'
+import {diff,runs,runsOf,unruns,pack as rolled,unpack as unrolled,charted,uncharted} from '../world/sync.mjs'
 import {shelf,Clash} from './shelf.mjs'
 import {pack,parts,unpack} from './share.mjs'
 import {build} from '../config.mjs'
@@ -53,7 +53,7 @@ export function shapely(w){
  const amounts=v=>map(v)&&Object.values(v).every(num),size=w.t?.length,tile=v=>upto(size)(v)&&w.t[v]!='?',books=ok=>v=>map(v)&&Object.values(v).every(x=>x==null||ok(x)||map(x)&&Object.values(x).every(ok)),who=v=>text(v)&&Object.hasOwn(w.co,v),tiles=(v,ok)=>map(v)&&Object.entries(v).every(([k,x])=>tile(+k)&&ok(x))
  const all=(o,m)=>{is(map,o);for(const [k,ok] of Object.entries(m))if(!ok(o[k]))throw Error(NOT,{cause:k})}
  all(w,{v:num,tick:whole,ver:or(num),seed:or(num),sown:or(v=>map(v)&&text(v.word)&&/^[\p{L}\p{N}\p{Cs} -]{1,24}$/u.test(v.word)&&bool(v.four)&&num(v.gen)),home:or(tile),sea:or(map),won:or(bool),co:map,b:map,roads:v=>tiles(v,x=>x===true||whole(x)),young:or(v=>tiles(v,num)),isle:list(v=>Number.isInteger(v)&&v>=-1&&v<w.isles.length),t:list(v=>text(v)&&v.length==1),seen:list(v=>typeof v=='boolean'||v==null),isles:Array.isArray,ships:Array.isArray,merchant:map,log:or(Array.isArray),pins:or(list(text)),brands:or(map),rivals:or(upto(4)),name:or(text)})
- if(w.isle.length!=size||w.seen.length!=size)throw Error(NOT)
+ if(w.isle.length!=size||w.seen.length!=size||Object.keys(w.co).length>COMPANIES+9)throw Error(NOT)
  // where the sea has not been opened yet there is nothing, and nowhere else
  const S=seaOf(w),m=S.m*CELL,there=new Set(S.open.map(([x,y])=>x+S.x+(y+S.y)*S.m));if(there.size!=S.open.length)throw Error(NOT)
  for(let i=0;i<size;i++){const no=w.t[i]=='?';if(no===there.has(Math.floor(i%m/CELL)+Math.floor(i/m/CELL)*S.m)||no&&(w.isle[i]!=-1||w.seen[i]))throw Error(NOT)}
@@ -61,7 +61,7 @@ export function shapely(w){
  for(const I of w.isles)all(I,{name:text,owner:or(who),stock:amounts,crops:or(list(text)),kind:or(text),of:or(upto(w.isles.length)),sell:or(amounts),buy:or(amounts),tag:or(map),mood:or(map),hist:or(books(list(num))),warn:or(amounts),held:or(bool),far:or(whole)})
  for(const [i,o] of Object.entries(w.b)){is(tile,+i);all(o,{n:v=>Object.hasOwn(buildings,v),rot:or(upto(4)),since:or(num),pop:or(num),bad:or(num),tier:or(upto(3)),lv:or(upto(9)),v:or(whole),p:or(num),st:or(text),trade:or(text),look:or(text),off:or(bool),set:or(bool),who:or(num),fund:or(amounts),rise:or(bool),fell:or(f=>map(f)&&upto(3)(f.from)&&num(f.t)&&Array.isArray(f.why)&&f.why.every(text))})}
  for(const p of w.ships)all(p,{name:text,owner:v=>p.sold?v==null:who(v),sold:or(bool),hidden:or(bool),errand:or(e=>map(e)&&upto(w.isles.length)(e.k)&&tile(e.to)),at:tile,path:list(tile),cargo:amounts,st:or(text),goal:or(tile),across:or(list(tile)),want:or(v=>Array.isArray(v)&&v.length==2&&v.every(q=>Number.isInteger(q)&&Math.abs(q)<=2*LARGEST*CELL)),cart:or(bool),boat:or(bool),run:or(num),route:or(r=>map(r)&&list(q=>map(q)&&upto(w.isles.length)(q.isle)&&or(amounts)(q.load)&&or(amounts)(q.unload)&&or(v=>v=='take'||v=='give')(q.all))(r.stops)),wait:or(num)})
- all(w.merchant,{at:tile,path:or(list(tile)),cargo:or(amounts),wait:or(num),st:or(text),calls:or(Array.isArray),crates:or(list(q=>map(q)&&upto(w.isles.length)(q.k)&&who(q.c)&&amounts(q.box)))})
+ all(w.merchant,{at:tile,path:or(list(tile)),cargo:or(amounts),wait:or(num),st:or(text),calls:or(list(upto(w.isles.length))),crates:or(list(q=>map(q)&&upto(w.isles.length)(q.k)&&who(q.c)&&amounts(q.box)))})
  for(const l of w.log||[])all(l,{t:num,m:text})
  return w
 }
@@ -101,9 +101,9 @@ const empty={n:0,slots:{},list:()=>[],get:()=>null,version:()=>null,act:away,cle
 
 export class Host{
  // most: how many squares of sea across a world may grow to here. kit: the art part, if this copy has one. bring: whether people may bring worlds from their own files; code: the version told to pages, which reload when it changes
- // fog: every company sees only what it has charted itself. take: whether whole worlds may be taken along as files: they show everything. random: for the codes of companies
- constructor(store,{bring=true,most=LARGEST,log=console.log,code=build,kit=null,fog=false,take=!fog,random=Math.random}={}){
-  this.fog=fog;this.take=take;this.random=random;this.tries=0;this.store=store;this.most=most;this.bring=bring;this.code=code;this.kit=kit;this.clients=new Set();this.views=new Map()
+ // fog: every company sees only what it has charted itself. take: whether whole worlds may be taken along as files: they show everything. random: for the codes of companies. calm: orders are kept a second or two later, several at once, where the clock is running anyway
+ constructor(store,{bring=true,most=LARGEST,log=console.log,code=build,kit=null,fog=false,take=!fog,random=Math.random,calm=false}={}){
+  this.fog=fog;this.take=take;this.random=random;this.calm=calm;this.due=false;this.keys=store.get('keys')||{};this.out=new Map();this.raw=null;this.store=store;this.most=most;this.bring=bring;this.code=code;this.kit=kit;this.clients=new Set();this.views=new Map()
   const old=opened(store.get('world'))
   // an old copy of the game, left open in some tab, must not take a newer world for a broken one
   if(old?.v>VERSION)throw Error('This page is older than your saved world. Reload it, or try again in ten minutes')
@@ -121,16 +121,33 @@ export class Host{
  start(){this.stop();this.clocks=[setInterval(()=>this.step(),500),setInterval(()=>this.crowd.tell(),100),setInterval(()=>{if(this.s.tick!==this.autoTick){this.autosave();this.autoTick=this.s.tick}},3600e3)]}
  stop(){for(const t of this.clocks||[])clearInterval(t);this.clocks=null}
  // the board does not shift under a game of the walk: the sea grows when it is over
- step(){this.tries=Math.max(0,this.tries-.5);if(!this.clients.size)return;const g=this.crowd.games?.g;advance(this.s,{still:!!g&&g.phase!='over'});if(this.s.tick%20===0)this.save();this.send()}
- save(){this.store.put('world',kept(this.s))}
+ step(){if(!this.clients.size)return;const g=this.crowd.games?.g;advance(this.s,{still:!!g&&g.phase!='over'});const n=this.s.tick;if(n%240===0)this.save();else if(n%20===0||this.due&&n%4===0)this.save(true);this.send()}
+ // quick: the long lists that have not changed since they were last written out are not gone through again
+ save(quick=false){
+  const s=this.s,r=this.rolls??=new WeakMap(),roll=(l,at,make)=>{const e=r.get(l);if(quick&&e?.at===at)return e.runs;const runs=make(l);r.set(l,{at,runs});return runs}
+  this.due=false;if(!s.sea)return this.store.put('world',kept(s))
+  this.store.put('world',{...s,v:HALF,t:roll(s.t,s.ver,runs),isle:roll(s.isle,s.ver,runs),seen:roll(s.seen,changesOf(s.seen),runs),...(s.charts?{charts:Object.fromEntries(Object.entries(s.charts).map(([c,l])=>[c,roll(l,changesOf(l),l=>runsOf(l.length,i=>!!l[i]))]))}:{})})
+ }
 
  // --- who is watching ----------------------------------------------------------------------------------------------
- enter(client,walker=null){this.clients.add(client);this.send(client.me??'');if(isWalker(walker))this.crowd.enter(walker,this.stroller(walker,client))}
- leave(client,walker=null){if(!this.clients.delete(client))return;if(isWalker(walker))this.crowd.leave(walker,client.strolls??client);this.save();this.send(client.me??'')}
+ enter(client,walker=null){
+  this.clients.add(client)
+  // a name on a walk belongs to the browser that took it, until its last line there is gone
+  if(isWalker(walker)&&(!this.out.has(walker)||this.out.get(walker).me===(client.me??null))){
+   const o=this.out.get(walker)??{me:client.me??null,lines:new Set()};o.lines.add(client);this.out.set(walker,o);client.strolls=this.stroller(walker,client);this.crowd.enter(walker,client.strolls)
+  }
+  this.send(this.key(client.me))
+ }
+ leave(client,walker=null){
+  if(!this.clients.delete(client))return
+  const o=this.out.get(walker);if(o?.lines.delete(client)){this.crowd.leave(walker,client.strolls);if(!o.lines.size)this.out.delete(walker)}
+  if(!this.clients.size)this.save() // the clock stops here
+  this.send(this.key(client.me))
+ }
  // one walker is not told where another is on land that is dark to the first
  stroller(walker,client){
   if(!this.s.charts||client.me==null)return client
-  return client.strolls={say:(event,text)=>{
+  return {say:(event,text)=>{
    const m=JSON.parse(text),seen=this.eyes(client.me);fit(this.s)
    if(m.at)m.at=Object.fromEntries(Object.entries(m.at).filter(([id,p])=>id===walker||seen[at(Math.floor(p[0]),Math.floor(p[1]))]))
    client.say(event,JSON.stringify(m))
@@ -138,51 +155,53 @@ export class Host{
  }
 
  // --- whose company is whose ------------------------------------------------------------------------------------------
- // s.locks: for each company the hashes of the browsers that may play it (keys) and the code that lets another in.
- // A company without a lock, from a world begun alone or before there were any, belongs to whoever takes it first.
- // s.playing: which of its companies each browser plays.
- mine(me,c){return !!this.s.locks?.[c]?.keys.includes(me)}
+ // this.keys: lock → {keys: the hashes of the browsers it opens to, code: what lets another in}. They are kept apart from the
+ // worlds, which only say which lock hangs on which company (s.locks): so no save holds a secret, and loading an old one
+ // brings back nobody who was sent out. A company without a lock, from a world begun alone or before there were any,
+ // belongs to whoever takes it first. s.playing: which of its companies each browser plays.
+ lock(c){const id=this.s.locks&&Object.hasOwn(this.s.locks,c)?this.s.locks[c]:null;return id!=null&&Object.hasOwn(this.keys,id)?this.keys[id]:null}
+ mine(me,c){return !!this.lock(c)?.keys.includes(me)}
  plays(me){const c=me!=null&&Object.hasOwn(this.s.playing||{},me)?this.s.playing[me]:null;return c&&this.s.co[c]&&this.mine(me,c)?c:null}
- newCode(){const abc='ABCDEFGHJKMNPQRSTUVWXYZ23456789';return Array.from({length:12},(_,k)=>(k&&k%4==0?'-':'')+abc[Math.floor(this.random()*abc.length)]).join('')}
- enroll(me,c){const l=(this.s.locks??={})[c]??={code:this.newCode(),keys:[]};if(!l.keys.includes(me))l.keys=[...l.keys,me].slice(-40);(this.s.playing??={})[me]=c}
+ letters(n){const abc='ABCDEFGHJKMNPQRSTUVWXYZ23456789';return Array.from({length:n},()=>abc[Math.floor(this.random()*abc.length)]).join('')}
+ newCode(){return [4,4,4].map(n=>this.letters(n)).join('-')} // 31¹²: nobody tries them all
+ enroll(me,c){
+  let l=this.lock(c);if(!l){const id=this.letters(20);l=this.keys[id]={code:this.newCode(),keys:[]};(this.s.locks??={})[c]=id}
+  if(!l.keys.includes(me))l.keys=[...l.keys,me].slice(-40);(this.s.playing??={})[me]=c;this.store.put('keys',this.keys)
+ }
  pick(me,c){
-  const co=Object.hasOwn(this.s.co,c.who??'')?this.s.co[c.who]:null;if(!co||co.ai)throw Error('No such company')
-  const lock=this.s.locks?.[c.who]
-  if(lock&&!lock.keys.includes(me)){
-   if(this.tries>=20)throw Error('Too many tries. Wait a little.')
-   if(String(c.code??'').toUpperCase().replace(/[^A-Z0-9]/g,'')!==lock.code.replace(/-/g,'')){if(c.code!=null)this.tries++;throw Error(c.code!=null?'That is not the code of '+co.name:co.name+' belongs to somebody else. Its code lets you in')}
-  }
+  const co=typeof c.who=='string'&&Object.hasOwn(this.s.co,c.who)?this.s.co[c.who]:null;if(!co||co.ai)throw Error('No such company')
+  const l=this.lock(c.who)
+  if(l&&!l.keys.includes(me)&&String(c.code??'').toUpperCase().replace(/[^A-Z0-9]/g,'')!==l.code.replace(/-/g,''))throw Error(c.code!=null?'That is not the code of '+co.name:co.name+' belongs to somebody else. Its code lets you in')
   this.enroll(me,c.who)
  }
  // --- fog ---------------------------------------------------------------------------------------------------------------
  // A world that comes here from where everyone shared a chart: each company keeps a copy of it, and from then on its own.
  misty(s){
   if(!this.fog){delete s.charts;return s}
-  s.charts??={};for(const [id,c] of Object.entries(s.co))if(!c.ai&&!s.charts[id])s.charts[id]=s.seen.slice()
+  s.charts??={};for(const [id,c] of Object.entries(s.co))if(!c.ai&&!s.charts[id])s.charts[id]=Uint8Array.from(s.seen,Number)
   return s
  }
- // the chart of this browser's company; nothing before it plays one
- eyes(me){const s=this.s,c=s.charts&&this.plays(me);return !s.charts?s.seen:c?chartOf(s,c):[]}
 
  // Unseen terrain, islands and the trader stay out of what is told: what nobody has charted, or, where there is fog, what
- // one's own company has not. A full snapshot goes out when a browser comes or leaves and once a minute; in between, only
- // what changed since the last message (sync.mjs). Terrain goes out as an array of tiles, so a cleared forest is a few
- // changes and not the whole map. me: for whom; every browser has a view of its own, and all its tabs share it.
- snapshot(me=null){
-  const s=fit(this.s),seen=this.eyes(me),t=s.t.map((v,i)=>seen[i]?v:'?'),isle=s.isle.map((v,i)=>seen[i]?v:-1)
-  return {...this.rest(me,seen,isle),t,isle}
- }
+ // one's own company has not. Whoever plays the same company shares a view, and so do all who play none; without fog there
+ // is one for everybody. A page that comes gets a full snapshot, and everybody once a minute; in between, only what
+ // changed since the last message (sync.mjs). Terrain goes out tile by tile, so a cleared forest is a few changes and not
+ // the whole map. What is the browser's own, which company it plays and which it may, stands beside it (own).
+ key(me){return this.s.charts?this.plays(me)??'':''}
+ seenBy(key){const s=this.s;return !s.charts?s.seen:key?chartOf(s,key):[]}
+ eyes(me){return this.seenBy(this.key(me))}
+ own(me){return me==null?null:{you:this.plays(me),doors:Object.fromEntries(Object.entries(this.s.co).filter(([,c])=>!c.ai).map(([id])=>[id,this.mine(me,id)?'mine':this.lock(id)?'shut':'free']))}}
+ met(seen){const s=this.s,met=new Set();if(s.charts)for(let i=0;i<s.isle.length;i++)if(seen[i]&&s.isle[i]>=0)met.add(s.isle[i]);return met}
+ snapshot(me=null){const key=this.key(me),s=fit(this.s),seen=this.seenBy(key);return {...this.rest(key,seen,this.met(seen)),t:s.t.map((v,i)=>seen[i]?v:'?'),isle:s.isle.map((v,i)=>seen[i]?v:-1)}}
  // all but the two long lists
- rest(me,seen,isle){
-  const s=this.s,known=o=>Object.fromEntries(Object.entries(o||{}).filter(([i])=>seen[i])),own=this.plays(me),fog=!!s.charts
+ rest(own,seen,met){
+  const s=this.s,known=o=>Object.fromEntries(Object.entries(o||{}).filter(([i])=>seen[i])),fog=!!s.charts
   // an island this company has set eyes on nothing of keeps its number and nothing else, and no news names it
-  const met=new Set();if(fog)for(let i=0;i<isle.length;i++)if(isle[i]>=0)met.add(isle[i])
   const dark=k=>fog&&!met.has(k)&&!(own&&s.isles[k].owner===own),names=fog?s.isles.filter((_,k)=>dark(k)).map(I=>I.name):[],hush=m=>names.some(n=>m?.includes(n))
   // where the ships of others are bound is their own affair
   const abroad=p=>!fog||own&&p.owner===own?{}:{path:p.path?.every(j=>seen[j])?p.path:[],goal:null,across:undefined,want:undefined,errand:undefined,route:{stops:[],on:!!p.route?.on,k:0},...(hush(p.st)?{st:'Sailing'}:{})}
   // the page is only numbers and letters: a copy will do
   return JSON.parse(JSON.stringify({...s,code:this.code,seen:undefined,t:undefined,isle:undefined,seed:undefined,sown:undefined,home:undefined,late:undefined,charts:undefined,locks:undefined,playing:undefined,
-   ...(me==null?{}:{you:own,doors:Object.fromEntries(Object.entries(s.co).filter(([,c])=>!c.ai).map(([id])=>[id,this.mine(me,id)?'mine':s.locks?.[id]?'shut':'free']))}),
    ...(!fog?{}:{isles:s.isles.map((I,k)=>dark(k)?{name:'Uncharted island',kind:'',crops:[],owner:null,stock:{},sell:{},buy:{}}:I),
     log:s.log.filter(l=>l.c==null?!hush(l.m):l.c===own),
     tally:Object.fromEntries(Object.keys(s.co).map(id=>[id,{by:census(s,id).by,isles:islands(s,id).length}]))}),
@@ -195,31 +214,41 @@ export class Host{
    ...(s.brands?{brands:Object.fromEntries(Object.entries(s.brands).filter(([g])=>lands(s)[+g.slice(6)]?.some(i=>seen[i])))}:{}),
    designs:this.homes.n,looks:this.homes.slots,people:this.persons.n,outfits:this.persons.slots,online:new Set([...this.clients].map(c=>c.from)).size}))
  }
- // full: true for everybody, or the one browser that gets a full snapshot
- send(full=false){
-  const all=new Map();for(const c of this.clients){const k=c.me??'';if(!all.has(k))all.set(k,[]);all.get(k).push(c)}
+ // to everybody, or to those who share one view
+ send(only=null){
+  const all=new Map();for(const c of this.clients){const k=this.key(c.me);if(!all.has(k))all.set(k,[]);all.get(k).push(c)}
   for(const k of this.views.keys())if(!all.has(k))this.views.delete(k)
-  for(const [k,l] of all)this.show(k,l,full===true||full===k)
+  this.survey()
+  for(const [k,l] of all)if(only===null||only===k||l.some(c=>c.view!==k))this.show(k,l)
  }
- show(key,clients,full){
-  const s=fit(this.s),me=key===''?null:key,own=this.plays(me);let v=this.views.get(key);if(!v)this.views.set(key,v={seq:0,since:0,last:null})
-  // when the board has shifted (rules.mjs, shift) every tile has another number: nothing to compare
-  full||=!v.last||++v.since>=120||v.own!==own||v.last.t.length!==s.t.length||JSON.stringify(v.last.sea)!==JSON.stringify(s.sea)
-  let msg
-  if(full){v.last=this.snapshot(me);v.since=0;v.own=own;msg={seq:v.seq,full:{...v.last,t:runs(v.last.t),isle:runs(v.last.isle)}}}
+ // which tiles have changed since last time, looked for once and only when something may have (s.ver); once the board has
+ // shifted or grown (rules.mjs) there is nothing to compare, and everybody gets the whole
+ survey(){
+  const s=fit(this.s),sea=JSON.stringify(s.sea)??'',r=this.raw
+  if(!r||r.s!==s||r.sea!==sea||r.t.length!==s.t.length){this.raw={s,sea,ver:s.ver,t:s.t.slice(),isle:s.isle.slice()};for(const v of this.views.values())v.last=null;return}
+  if(r.ver===s.ver)return
+  const {t,isle}=s,list=[];let moved=false;r.ver=s.ver
+  for(let i=0;i<t.length;i++)if(t[i]!==r.t[i]||isle[i]!==r.isle[i]){if(isle[i]!==r.isle[i])moved=true;r.t[i]=t[i];r.isle[i]=isle[i];list.push(i)}
+  if(list.length)for(const v of this.views.values()){for(const i of list)v.todo.push(i);v.moved||=moved}
+ }
+ show(key,clients){
+  const s=this.s,seen=this.seenBy(key);let v=this.views.get(key);if(!v)this.views.set(key,v={seq:0,since:0,last:null,todo:[],moved:false,met:null})
+  const whole=()=>'"full":'+JSON.stringify({...v.last,t:runsOf(s.t.length,i=>seen[i]?s.t[i]:'?'),isle:runsOf(s.t.length,i=>seen[i]?s.isle[i]:-1)})
+  const lit=key||!s.charts?newlyCharted(seen):[];let change=null
+  if(!v.last||++v.since>=120){v.met=this.met(seen);v.last=this.rest(key,seen,v.met);v.since=0}
   else{
-   // most of it is the map, hardly ever changed: gone through in place, once for each view
-   const seen=this.eyes(me),{t,isle,...was}=v.last,T=s.t,I=s.isle,ops=[]
-   for(let i=0;i<T.length;i++){
-    const on=seen[i],a=on?T[i]:'?',b=on?I[i]:-1
-    if(t[i]!==a)ops.push([['t',i],t[i]=a])
-    if(isle[i]!==b)ops.push([['isle',i],isle[i]=b])
-   }
-   const now=this.rest(me,seen,isle);diff(was,now,[],ops);v.last={...now,t,isle};msg={seq:v.seq,ops}
+   const ops=[],told=new Set();if(v.moved)v.met=this.met(seen);else if(s.charts)for(const i of lit)if(s.isle[i]>=0)v.met.add(s.isle[i])
+   for(const l of [lit,v.todo])for(const i of l)if(seen[i]&&!told.has(i)){told.add(i);ops.push([['t',i],s.t[i]],[['isle',i],s.isle[i]])}
+   const now=this.rest(key,seen,v.met);diff(v.last,now,[],ops);v.last=now;change='"ops":'+JSON.stringify(ops)
   }
-  v.seq++;const text=JSON.stringify(msg);for(const c of clients)c.say(null,text)
+  v.todo=[];v.moved=false;let full=null
+  for(const c of clients){
+   const fresh_=change===null||c.view!==key||c.on!==s,own=JSON.stringify(this.own(c.me))
+   c.say(null,'{"seq":'+v.seq+(c.me!=null&&(fresh_||own!==c.own)?',"own":'+own:'')+','+(fresh_?full??=whole():change)+'}');c.view=key;c.own=own;c.on=s
+  }
+  v.seq++
  }
- get last(){return this.views.get('')?.last??null} // what those playing without a secret were told
+ get last(){const v=this.views.get('');return v?.last?{...v.last,...(({t,isle})=>({t,isle}))(this.snapshot())}:null} // what those were told who play no company, or all when there is no fog
 
  // --- worlds: the one being played, named saves and autosaves ------------------------------------------------------
  // An autosave is made every hour and before every load or new world, so no button loses one. A world carries an id
@@ -236,7 +265,7 @@ export class Host{
  }
  list(dir){return this.store.names(dir+'/').flatMap(f=>{const w=opened(this.store.get(f));return w?[this.summary(w,f,this.store.when(f))]:[]}).sort((a,b)=>b.when-a.when)}
  told(who,m){this.s.log=[{t:this.s.tick,m:(this.s.co[who]?.name||'Someone')+' '+m},...(this.s.log||[])].slice(0,30)}
- swap(w,why){this.autosave(why);this.s=this.misty(w);this.autoTick=w.tick;this.save();this.views.clear();this.send(true);return {id:w.id}}
+ swap(w,why){this.autosave(why);this.s=this.misty(w);this.autoTick=w.tick;this.save();this.views.clear();this.send();return {id:w.id}}
  // one world operation; returns the reply, throws a message for the player
  world(c){
   const name=String(c.name||'').trim().slice(0,40),who=this.s.co[c.who]?.name||'Someone'
@@ -249,7 +278,7 @@ export class Host{
    if(!SEAS.includes(c.max)&&c.max!==seaOf(this.s).max)throw Error('No such size')
    if(c.max<wide(this.s))throw Error('The world is larger than that already')
    if(c.max>Math.max(this.most,seaOf(this.s).max))throw Error('This Saltpine lets no world grow that large')
-   this.s.sea={...seaOf(this.s),max:c.max};this.told(c.who,c.max>1?'let the sea grow to '+c.max+' by '+c.max:'closed the sea');this.save();this.send(true);return {}
+   this.s.sea={...seaOf(this.s),max:c.max};this.told(c.who,c.max>1?'let the sea grow to '+c.max+' by '+c.max:'closed the sea');this.save();this.send();return {}
   }
   if(c.op=='load'){
    if(!isSave(c.file)||!this.store.has(c.file))throw Error('No such save')
@@ -275,9 +304,9 @@ export class Host{
  order(c,me=null){
   const s=this.s,homes=this.homes
   if(me!=null){
-   if(c.kind=='pick'){this.pick(me,c);this.save();this.send(me);return {ok:true,id:c.who}}
+   if(c.kind=='pick'){this.pick(me,c);this.save();this.send(this.key(me));return {ok:true,id:c.who}}
    if(c.kind!='join'&&!this.mine(me,c.who))throw Error(s.co[c.who]?'That company is not yours to run':'Join a company first')
-   if(c.kind=='code'){if(c.new){s.locks[c.who]={code:this.newCode(),keys:[me]};this.save();this.send()}return {ok:true,id:c.who,code:s.locks[c.who].code}}
+   if(c.kind=='code'){if(c.new){Object.assign(this.lock(c.who),{code:this.newCode(),keys:[me]});this.store.put('keys',this.keys);this.send()}return {ok:true,id:c.who,code:this.lock(c.who).code}}
   }
   if(s.co[c.who]?.ai)throw Error('That company plays itself')
   if(c.kind=='dress'&&c.look!=null){
@@ -287,7 +316,8 @@ export class Host{
   const out=act(s,c)
   if(me!=null&&c.kind=='join')this.enroll(me,out)
   if(c.kind=='build'||c.kind=='trade')newLook(s,derive(s).occ[c.i],homes.list().filter(h=>h.use&&!h.out&&['house-0','house-0-'+s.co[c.who]?.style].includes(h.design.base)).map(h=>({id:h.id,job:h.design.job})))
-  this.save();this.send();return {ok:true,id:out??null}
+  if(this.calm&&this.clients.size)this.due=true;else this.save()
+  this.send(this.key(me));return {ok:true,id:out??null}
  }
 
  // --- what pages ask ---------------------------------------------------------------------------------------------------
@@ -299,7 +329,7 @@ export class Host{
     if(path=='world'&&me!=null&&!this.mine(me,c.who))c.who=null
     if(path=='act')return json(this.order(c,me))
     if(path=='world')return json({ok:true,...this.world(c)})
-    if(path=='walk'){if(c.game)this.crowd.play(c.id,c.game,reach=>this.kit.place(this.s,c.game.hall,reach));else this.crowd.take(c);return {status:204,type:null,body:null}}
+    if(path=='walk'){if(me!=null&&this.out.get(c.id)?.me!==me)throw Error('Nobody by that name is out walking');if(c.game)this.crowd.play(c.id,c.game,reach=>this.kit.place(this.s,c.game.hall,reach));else this.crowd.take(c);return {status:204,type:null,body:null}}
     if(path=='designs'||path=='people'){const out=(path=='people'?this.persons:this.homes).act(c);this.send();return json({ok:true,...out})}
     return no('Missing',404)
    }

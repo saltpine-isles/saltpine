@@ -63,7 +63,8 @@ export const colors=['#e0703a','#3d8fe0','#a463d8','#d9b13a','#3aa676','#d0508c'
 // the first color nobody has; past the end of the list, new ones from round the color wheel
 export function freeColor(used){
  const c=colors.find(c=>!used.includes(c));if(c)return c
- for(let k=0;;k++){const l=k%2?.72:.52,h=k*137.5,x='#'+[0,8,4].map(n=>{const m=(n+h/30)%12;return Math.round(255*(l-.6*Math.min(l,1-l)*Math.max(-1,Math.min(m-3,9-m,1)))).toString(16).padStart(2,'0')}).join('');if(!used.includes(x))return x}
+ for(let k=0;k<144;k++){const l=k%2?.72:.52,h=k*137.5,x='#'+[0,8,4].map(n=>{const m=(n+h/30)%12;return Math.round(255*(l-.6*Math.min(l,1-l)*Math.max(-1,Math.min(m-3,9-m,1)))).toString(16).padStart(2,'0')}).join('');if(!used.includes(x))return x}
+ return colors[used.length%colors.length] // round the wheel: from here on two share one
 }
 
 export const goods={
@@ -310,7 +311,7 @@ export function shift(s,m,x,y){
  const to=i=>{if(i==null||i<0)return i;const u=i%w,a=u+dx,b=(i-u)/w+dy;return a<0||b<0||a>=n||b>=n?-1:b*n+a}
  const grid=(a,none)=>{const out=Array(n*n).fill(none);for(let i=0;i<a.length;i++)if(a[i]!==none){const j=to(i);if(j>=0)out[j]=a[i]}return out}
  const keys=o=>Object.fromEntries(Object.entries(o).map(([i,v])=>[to(+i),v]))
- s.t=grid(s.t,'?');s.isle=grid(s.isle,-1);s.seen=grid(s.seen,false);for(const c in s.charts)s.charts[c]=grid(s.charts[c],false);s.home=to(s.home)
+ s.t=grid(s.t,'?');s.isle=grid(s.isle,-1);s.seen=grid(s.seen,false);for(const c in s.charts)s.charts[c]=Uint8Array.from(grid(s.charts[c],false));s.home=to(s.home)
  s.b=keys(s.b);s.roads=keys(s.roads);if(s.young)s.young=keys(s.young)
  for(const p of [...s.ships,s.merchant]){p.at=to(p.at);if(p.path)p.path=p.path.map(to);if(p.goal!=null)p.goal=to(p.goal);if(p.across)p.across=p.across.map(to);if(p.errand)p.errand={...p.errand,to:to(p.errand.to)}}
  for(const c of Object.values(s.co)){
@@ -327,7 +328,7 @@ export function widen(s,x,y){
  const put=(now,lo,hi)=>Math.min(Math.max(now,-lo),m-1-hi),X=put(S.x,x0,x1),Y=put(S.y,y0,y1)
  if(m!==S.m||X!==S.x||Y!==S.y)shift(s,m,X,Y);else fit(s)
  const left=(X+x)*CELL,top=(Y+y)*CELL
- for(let v=top;v<top+CELL;v++)for(let u=left;u<left+CELL;u++){const i=v*W+u;s.t[i]='~';s.isle[i]=-1;s.seen[i]=false;for(const c in s.charts)s.charts[c][i]=false}
+ for(let v=top;v<top+CELL;v++)for(let u=left;u<left+CELL;u++){const i=v*W+u;s.t[i]='~';s.isle[i]=-1;s.seen[i]=false;for(const c in s.charts)s.charts[c][i]=0}
  square(s,s.seed||0,{x,y,left,top})
  s.sea={...s.sea,open:[...s.sea.open,[x,y]]};s.ver++
  return true
@@ -362,14 +363,20 @@ const OFFING=3 // tiles of sea charted round an island somebody settles
 // computer plays.
 export const chartOf=(s,c)=>s.charts&&Object.hasOwn(s.charts,c)?s.charts[c]:s.seen
 export const knows=(s,c,k)=>{if(!s.charts)return true;const seen=chartOf(s,c);return lands(s)[k].some(j=>seen[j])}
+// What was charted since somebody last asked (host.mjs tells its pages just that), and how often a chart has changed.
+const logs=new WeakMap(),logOf=seen=>{let l=logs.get(seen);if(!l)logs.set(seen,l={n:0,tiles:[]});return l}
+export const changesOf=seen=>logOf(seen).n
+export const newlyCharted=seen=>{const l=logOf(seen),t=l.tiles;l.tiles=[];return t}
+const jot=(s,seen,list)=>{const l=logOf(seen);l.n++;if(seen!==s.seen||!s.charts)for(const j of list)l.tiles.push(j)} // with fog nobody is shown s.seen
 // company c charts these tiles, and what they shut in
 export function chart(s,list,c){
  const own=chartOf(s,c),fresh_=list.filter(j=>!own[j])
  if(!fresh_.length)return
  for(const j of fresh_)own[j]=true
- const shut=surround(own,fresh_)
+ const all=[...fresh_,...surround(own,fresh_)];jot(s,own,all)
  if(own===s.seen)return
- const l=[...fresh_,...shut].filter(j=>!s.seen[j]);for(const j of l)s.seen[j]=true;surround(s.seen,l)
+ const l=all.filter(j=>!s.seen[j]);if(!l.length)return
+ for(const j of l)s.seen[j]=true;surround(s.seen,l);jot(s,s.seen,l)
 }
 export const reveal=(s,i,r,c)=>chart(s,near(i,r),c)
 // Sailing round something charts it: haze shut in by charted tiles on every side clears, up to POCKET
@@ -404,12 +411,14 @@ const owner=(s,i)=>s.isles[s.isle[i]]?.owner
 
 // a new company gets coin and a ship with a founding kit, moored off a free temperate island
 export const cultures={european:'European',nordic:'Viking',eastern:'East Asian'} // how a company's buildings look; nothing else
+export const COMPANIES=40 // of players, in one world
 export function join(s,name,color,style,where,village=false){
+ if(Object.values(s.co).filter(c=>!c.ai).length>=COMPANIES)throw Error('There is no room here for another company')
  name=String(name||'').trim().replace(/[<>&"]/g,'').slice(0,24)||'Company'
  const id='c'+(Object.keys(s.co).filter(c=>!s.co[c].ai).length+1)
  const used=Object.values(s.co).map(c=>c.color)
  s.co[id]={name,color:colors.includes(color)&&!used.includes(color)?color:freeColor(used),coin:SHIP.coin,level:0,...(Object.hasOwn(cultures,style)?{style}:{}),fin:{cur:{},last:{}}}
- if(s.charts)s.charts[id]=Array(N).fill(false)
+ if(s.charts)s.charts[id]=new Uint8Array(N)
  const taken=new Set(s.ships.filter(p=>!p.sold).map(p=>s.isle[nearestLand(s,p.at)]))
  // the largest free start island, else the largest free one
  const land=s.isles.map(()=>0);for(const k of s.isle)if(k>=0)land[k]++
@@ -1614,7 +1623,8 @@ function explore(s,p){
  if(!p.path.length){
  // walled off by charted land (the heart of a big island): as near to it as the water goes
  const [x,y]=xy(g),d=j=>{const [u,v]=xy(j);return Math.hypot(u-x,v-y)},taken=claims(s,p)
- const best=seen.flatMap((on,j)=>on&&s.t[j]=='~'&&!taken.has(j)&&!coastal(s,j)?[j]:[]).sort((a,b)=>d(a)-d(b)||a-b).slice(0,8).find(j=>route(s,p.at,new Set([j]),true,c))
+ const wet=[];for(let j=0;j<N;j++)if(seen[j]&&s.t[j]=='~'&&!taken.has(j)&&!coastal(s,j))wet.push(j)
+ const best=wet.sort((a,b)=>d(a)-d(b)||a-b).slice(0,8).find(j=>route(s,p.at,new Set([j]),true,c))
  p.path=best!=null&&best!==p.at?route(s,p.at,new Set([best]),true,c):[]
  p.st=p.path.length?'Sailing to the coast':'Land ahead';p.goal=null
  }

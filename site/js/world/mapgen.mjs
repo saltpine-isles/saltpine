@@ -31,7 +31,7 @@ export const SEAS=[1,2,4] // how far a world may grow, in squares across, to cho
 // corners lies in its middle. Anything else, or nothing, gives a number out of the hat. word: the seed to pass on.
 export function sow({seed,four,max}={}){
  const word=typeof seed=='string'||typeof seed=='number'?String(seed).normalize('NFC').toLowerCase().replace(/[^\p{L}\p{N} -]/gu,'').replace(/\s+/g,' ').trim().slice(0,24):''
- const w=word||String(Math.floor(Math.random()*1e6))
+ const w=word||String(Math.floor(Math.random()*1e9)) // few enough to try them all would give the chart away
  let n=0;if(/^\d{1,9}$/.test(w))n=+w;else{n=2166136261;for(const c of w)n=Math.imul(n^c.codePointAt(0),16777619);n=(n>>>0)%2147483648}
  return {seed:n,word:w,four:four!==false,...(SEAS.includes(max)&&max>1?{max}:{})}
 }

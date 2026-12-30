@@ -44,6 +44,8 @@ export class Maps{
 // A map is mostly the same tile again and again. runs: [value, how many, value, how many …] for a long list; unruns
 // gives the list back, and leaves alone what is a list or a string of tiles already.
 export function runs(a){const out=[];let n=0;for(let i=0;i<a.length;i+=n){for(n=1;i+n<a.length&&a[i+n]===a[i];)n++;out.push(a[i],n)}return {runs:out}}
+// the same from a function of the place, without the list
+export function runsOf(n,f){const out=[];let v=n?f(0):null,k=0;for(let i=0;i<n;i++){const w=f(i);if(w!==v){out.push(v,k);v=w;k=0}k++}if(k)out.push(v,k);return {runs:out}}
 export function unruns(o,most=1e7){
  if(!Array.isArray(o?.runs))return typeof o=='string'?[...o]:o
  const l=o.runs;let n=0;for(let k=1;k<l.length;k+=2){if(!Number.isInteger(l[k])||l[k]<1||(n+=l[k])>most)return null}
@@ -54,6 +56,6 @@ export function unruns(o,most=1e7){
 const MAPS=['t','isle','seen']
 export const pack=s=>charted({...s,...Object.fromEntries(MAPS.filter(k=>s[k]).map(k=>[k,runs(s[k])]))})
 // what every company has charted for itself, where there is fog (rules.mjs, chartOf), is short in every world
-export const charted=s=>s.charts?{...s,charts:Object.fromEntries(Object.entries(s.charts).map(([c,l])=>[c,l.runs?l:runs(l)]))}:s
-export const uncharted=s=>{for(const c in s?.charts)s.charts[c]=unruns(s.charts[c]);return s}
+export const charted=s=>s.charts?{...s,charts:Object.fromEntries(Object.entries(s.charts).map(([c,l])=>[c,l.runs?l:runs(Array.from(l,Boolean))]))}:s
+export const uncharted=s=>{for(const c in s?.charts)s.charts[c]=Uint8Array.from(unruns(s.charts[c]));return s}
 export const unpack=s=>s&&typeof s=='object'?Object.assign(s,Object.fromEntries(MAPS.filter(k=>s[k]).map(k=>[k,unruns(s[k])])),uncharted(s)):s

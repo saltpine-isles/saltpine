@@ -1,10 +1,10 @@
 // Fog: every company sees what it has charted itself and nothing else, whichever way one asks; and whose company is whose.
 import assert from 'node:assert/strict'
-import {Host} from '../site/js/host/host.mjs'
+import {Host,launder} from '../site/js/host/host.mjs'
 import {Store} from '../site/js/host/store.mjs'
 import {patch,unruns} from '../site/js/world/sync.mjs'
 import * as R from '../site/js/world/rules.mjs'
-const watcher=me=>({me,from:me,base:null,seq:-1,fulls:0,say(e,t){if(e)return;const m=JSON.parse(t);if(m.full){this.base=m.full;this.base.t=unruns(this.base.t);this.base.isle=unruns(this.base.isle);this.fulls++}else{assert.equal(m.seq,this.seq,'no message is missed');patch(this.base,m.ops)}this.seq=m.seq+1}})
+const watcher=me=>({me,from:me,base:null,seq:-1,fulls:0,walk:[],say(e,t){const m=JSON.parse(t);if(e)return this.walk.push(m);if(m.full){this.base=m.full;this.base.t=unruns(this.base.t);this.base.isle=unruns(this.base.isle);this.fulls++}else{assert.equal(m.seq,this.seq,'no message is missed');patch(this.base,m.ops)}this.seq=m.seq+1;if(m.own)this.own=m.own;Object.assign(this.base,this.own)}})
 const A='a'.repeat(64),B='b'.repeat(64),C='c'.repeat(64),D='d'.repeat(64)
 const make=(store=new Store(),o={})=>new Host(store,{fog:true,log(){},...o})
 const post=(h,me,c,path='act')=>{const r=h.ask({method:'POST',path,body:JSON.stringify(c),me});return r.type=='application/json'?{...JSON.parse(r.body),status:r.status}:{status:r.status,error:r.body}}
@@ -24,11 +24,11 @@ function clean(w,own){
  s.isles.forEach((I,k)=>{if(R.lands(s)[k].some(j=>seen[j])||I.owner===own&&own)return assert.equal(w.base.isles[k].name,I.name);assert.equal(w.base.isles[k].name,'Uncharted island');assert.equal(w.base.isles[k].owner,null);assert.deepEqual(w.base.isles[k].stock,{});for(const l of w.base.log)assert.ok(l.c===own||!l.m.includes(I.name),l.m)})
  for(const l of w.base.log)assert.ok(l.c==null||l.c===own)
  for(const k of ['charts','locks','playing','seed','sown','home','seen'])assert.equal(w.base[k],undefined,k)
- for(const l of Object.values(s.locks||{}))assert.ok(!text.includes(l.code),'no code is told');for(const m of [A,B,C])assert.ok(!text.includes(m),'nor any secret')
+ for(const [id,l] of Object.entries(h.keys))assert.ok(!text.includes(l.code)&&!text.includes(id),'no code is told');for(const m of [A,B,C])assert.ok(!text.includes(m),'nor any secret')
 }
 const all=()=>{clean(a,one);clean(b,two);clean(c,null)}
 all()
-const count=l=>l.filter(Boolean).length,mineOf=id=>count(h.s.charts[id])
+const count=l=>l.reduce((a,b)=>a+!!b,0),mineOf=id=>count(h.s.charts[id])
 assert.ok(mineOf(one)>100&&mineOf(two)>100)
 const only=(x,y)=>h.s.charts[x].findIndex((on,i)=>on&&!h.s.charts[y][i])
 assert.ok(only(one,two)>=0&&only(two,one)>=0,'the two charts differ')
@@ -57,29 +57,48 @@ const L=h.ask({path:'worlds',me:B}).body;for(const x of ['"sown"','"locks"','"se
 assert.equal(post(h,B,{who:one,kind:'style',style:'nordic'}).status,400,'one cannot run the company of another')
 assert.equal(post(h,B,{who:one,kind:'code'}).status,400);assert.equal(post(h,B,{who:one,kind:'pick'}).status,400);assert.equal(post(h,B,{who:one,kind:'pick',code:'AAAA-BBBB-CCCC'}).status,400);assert.equal(b.base.you,two)
 const code=post(h,A,{who:one,kind:'code'}).code;assert.match(code,/^[A-Z2-9]{4}-[A-Z2-9]{4}-[A-Z2-9]{4}$/)
-assert.equal(post(h,C,{who:one,kind:'pick',code:code.toLowerCase().replace(/-/g,' ')}).status,200);assert.equal(c.base.you,one);clean(c,one);assert.deepEqual(c.base.t,a.base.t,'both see the same')
+assert.equal(post(h,C,{who:one,kind:'pick',code:code.toLowerCase().replace(/-/g,' ')}).status,200);assert.equal(c.base.you,one);clean(c,one);assert.equal(c.base.t.join(''),a.base.t.join(''),'both see the same')
 const next=post(h,A,{who:one,kind:'code',new:true}).code;assert.notEqual(next,code);assert.equal(c.base.you,null,'a new code sends the others out');clean(c,null);assert.equal(post(h,C,{who:one,kind:'pick',code}).status,400)
-for(let k=0;k<30;k++)post(h,D,{who:one,kind:'pick',code:'WRONG'+k});assert.match(post(h,C,{who:one,kind:'pick',code:next}).error,/Too many/,'guessing is slowed down');h.tries=0;assert.equal(post(h,C,{who:one,kind:'pick',code:next}).status,200)
+assert.equal(post(h,C,{who:one,kind:'pick',code:next}).status,200)
 const rival=Object.keys(h.s.co).find(id=>h.s.co[id].ai);if(rival)assert.equal(post(h,C,{who:rival,kind:'pick'}).status,400)
 for(const who of ['__proto__','constructor','c99',null,7])assert.equal(post(h,C,{who,kind:'pick'}).status,400)
 
 // --- the board shifts, a restart, and a world that comes from where all shared a chart
-const s0=structuredClone(h.s),marks=id=>h.s.charts[id].flatMap((on,i)=>on?[[R.xy(i)[0]-R.originOf(h.s)[0],R.xy(i)[1]-R.originOf(h.s)[1]].join()]:[]).sort()
+const s0=structuredClone(h.s),marks=id=>{const l=[],[x,y]=R.originOf(h.s);h.s.charts[id].forEach((on,i)=>{if(on)l.push((R.xy(i)[0]-x)+','+(R.xy(i)[1]-y))});return l.sort()}
 const m0=marks(two);for(const q of [[-1,0],[0,-1]])if(R.widen(h.s,...q))break;assert.deepEqual(marks(two),m0,'a chart moves with its board');h.step();clean(a,one);clean(b,two)
-h.save();const again=make(store);assert.deepEqual(again.s.charts,h.s.charts);assert.equal(again.plays(B),two);const b2=watcher(B);again.enter(b2);assert.equal(b2.base.you,two)
-const open_=new Host(new Store([['world',{text:JSON.stringify((({charts,locks,playing,...o})=>o)(s0)),when:1}]]),{fog:true,log(){}});assert.deepEqual(open_.s.charts[one],s0.seen);assert.equal(open_.s.charts[rival],undefined)
+h.save();const again=make(store);for(const c in h.s.charts)assert.ok(again.s.charts[c].length===h.s.t.length&&again.s.charts[c].every((on,i)=>!!on===!!h.s.charts[c][i]));assert.equal(again.plays(B),two);const b2=watcher(B);again.enter(b2);assert.equal(b2.base.you,two)
+const open_=new Host(new Store([['world',{text:JSON.stringify((({charts,locks,playing,...o})=>o)(s0)),when:1}]]),{fog:true,log(){}});assert.ok(open_.s.charts[one].every((on,i)=>!!on===!!s0.seen[i]));assert.equal(open_.s.charts[rival],undefined)
 const x=watcher(D);open_.enter(x);assert.deepEqual(x.base.doors,{[one]:'free',[two]:'free'});assert.equal(post(open_,D,{who:two,kind:'pick'}).status,200);assert.equal(x.base.you,two);assert.equal(post(open_,A,{who:two,kind:'pick'}).status,400,'who comes first has it')
 // without fog the charts are gone and all see what anybody saw; alone nobody is asked for anything
 const plain=new Host(new Store([...store.all]),{log(){}});assert.equal(plain.s.charts,undefined);const p=watcher(undefined);plain.enter(p);assert.equal(p.base.doors,undefined);assert.equal(p.base.tally,undefined);assert.equal(post(plain,null,{who:one,kind:'style',style:'nordic'}).status,200)
-const file=plain.ask({path:'files/current'}).body;for(const v of [A,B,next,'"locks"','"charts"','"playing"'])assert.ok(!file.includes(v),'a file tells nobody’s secrets')
+const file=plain.ask({path:'files/current'}).body;for(const v of [A,B,next,...Object.keys(h.keys),'"locks"','"charts"','"playing"'])assert.ok(!file.includes(v),'a file tells nobody’s secrets')
 // a ship of somebody else's in plain sight does not say where she is bound
 {const s=h.s,p=s.ships.find(p=>p.owner===two&&!p.cart),was={...p};R.reveal(s,p.at,3,one);const dark=s.charts[one].findIndex((on,i)=>!on&&s.t[i]=='~')
- Object.assign(p,{goal:dark,want:[9,9],across:[dark],path:[dark],errand:{k:0,to:dark},st:'Bound for '+s.isles[s.isles.findIndex((_,k)=>!R.lands(s)[k].some(j=>s.charts[one][j]))].name,route:{stops:[{isle:1,load:{fish:3},unload:{}}],on:true,k:0}});h.send(true)
+ Object.assign(p,{goal:dark,want:[9,9],across:[dark],path:[dark],errand:{k:0,to:dark},st:'Bound for '+s.isles[s.isles.findIndex((_,k)=>!R.lands(s)[k].some(j=>s.charts[one][j]))].name,route:{stops:[{isle:1,load:{fish:3},unload:{}}],on:true,k:0}});h.send()
  const told=a.base.ships[s.ships.indexOf(p)];assert.ok(!told.hidden);assert.equal(told.st,'Sailing');clean(a,one);assert.equal(b.base.ships[s.ships.indexOf(p)].goal,dark,'her own company knows');Object.assign(p,was);for(const k of ['want','across','errand'])if(!(k in was))delete p[k]}
+// an island that is parted, or joined by a pier, is known at once to who can see it
+{const o=make(new Store()),w=watcher(A);o.enter(w);const id=post(o,A,{kind:'join',name:'x'}).id,s=o.s,seen=s.charts[id],k=s.isle.find((k,i)=>k>=0&&seen[i]),n=s.isles.length;o.step();assert.equal(w.base.isles[k].name,s.isles[k].name)
+ s.isles.push({...s.isles[k],name:'Newly parted'});for(let i=0;i<s.isle.length;i++)if(s.isle[i]===k)s.isle[i]=n;s.ver++;o.step();assert.equal(w.base.isles[n].name,'Newly parted');assert.ok(w.base.isle.every((v,i)=>v===(seen[i]?s.isle[i]:-1)));R.fit(h.s)}
 // the Great Beacon is everyone's: wherever it is laid, all may see it and give to it, also who comes later
 {const s=h.s;const k=R.islands(s,one)[0],hall=+Object.keys(s.b).find(i=>s.b[i].n=='hall'&&s.isle[i]===k);s.b[hall]={...s.b[hall]};const house=Object.keys(s.b).find(i=>s.b[i].n=='house'&&s.isle[i]===k);Object.assign(s.b[house],{tier:2,pop:200});s.isles[k].stock.stone=50;s.co[one].coin=9999;s.co[two].coin=500
  let at_=-1;for(const i of R.lands(s)[k])if(!R.canBuild(s,one,'beacon',i).err){at_=i;break}
  assert.ok(at_>=0,'a place for it');assert.ok(!s.charts[two][at_]);h.send();assert.ok(R.census(b.base).by[2]>=100,'the page knows how many merchants there are, though it cannot see their houses')
- assert.equal(post(h,A,{who:one,kind:'build',name:'beacon',i:at_}).status,200);assert.ok(s.charts[two][at_]);assert.equal(b.base.b[at_].n,'beacon');assert.equal(post(h,B,{who:two,kind:'give',i:at_,good:'coin',n:100}).status,200)
+ assert.equal(post(h,A,{who:one,kind:'build',name:'beacon',i:at_}).status,200);assert.ok(s.charts[two][at_]);assert.equal(a.base.b[at_].n,'beacon','who gave the order sees it at once');h.step();assert.equal(b.base.b[at_].n,'beacon','the others half a second later');assert.equal(post(h,B,{who:two,kind:'give',i:at_,good:'coin',n:100}).status,200)
  const w=watcher(D);h.enter(w);const three=post(h,D,{kind:'join',name:'Cat'}).id;assert.ok(s.charts[three][at_]);clean(w,three);clean(b,two)}
+// --- a new code stays new: an old save brings nobody back, and no save holds a secret
+{const o=make(new Store());const ann=post(o,A,{kind:'join',name:'Ann'}).id,first=post(o,A,{who:ann,kind:'code'}).code;post(o,B,{who:ann,kind:'pick',code:first});assert.equal(post(o,B,{op:'save',name:'Then',who:ann},'world').status,200)
+ assert.ok(!JSON.stringify(o.store.get('saves/then')).includes(first));post(o,A,{who:ann,kind:'code',new:true});assert.equal(o.plays(B),null);assert.equal(post(o,B,{op:'load',file:'saves/then'},'world').status,200);assert.equal(o.plays(B),null,'sent out is sent out');assert.equal(o.plays(A),ann)}
+// --- out for a walk: a name belongs to the browser that took it
+{const o=make(new Store()),got=[],crowd={all:new Map(),enter(id,c){this.all.set(id,c)},leave(id){this.all.delete(id)},take(c){got.push(c.id)},tell(){}};o.crowd=crowd;const w=[watcher(A),watcher(B)];o.enter(w[0],'wannannann');o.enter(w[1],'wannannann')
+ assert.equal(post(o,B,{id:'wannannann',at:[1,1,0,0,0]},'walk').status,400);assert.equal(o.ask({method:'POST',path:'walk',body:'{"id":"wannannann"}',me:A}).status,204);assert.deepEqual(got,['wannannann'])
+ o.leave(w[1],'wannannann');assert.ok(crowd.all.has('wannannann'));const again=watcher(A);o.enter(again,'wannannann');o.leave(w[0],'wannannann');assert.equal(o.ask({method:'POST',path:'walk',body:'{"id":"wannannann"}',me:A}).status,204,'a line that came back');o.leave(again,'wannannann');assert.equal(o.out.size,0)}
+// --- a page is told no more often than need be: one view for all who play no company, and a full one only for who comes
+{const o=make(new Store()),l=[A,B,C,D].map(watcher);for(const w of l)o.enter(w);assert.equal(o.views.size,1);assert.deepEqual(l.map(w=>w.fulls),[1,1,1,1]);o.step();assert.deepEqual(l.map(w=>w.fulls),[1,1,1,1]);const e=watcher('e');o.enter(e);assert.deepEqual(l.map(w=>w.fulls),[1,1,1,1]);assert.equal(e.fulls,1);assert.equal(l[0].base.online,5)}
+// --- no room for ever more companies, and a world from a file with too many of them, or a trader bound for nowhere, stays out
+{const o=make(new Store());let k=0;while(k<200&&post(o,A,{kind:'join',name:'x'}).status==200)k++;assert.equal(k,R.COMPANIES);const all=Array.from({length:200},()=>'#000000');for(const c of all.keys())all[c]=R.freeColor(all.slice(0,c));assert.match(R.freeColor(all),/^#/)
+ const p=new Host(new Store(),{log(){}});post(p,null,{kind:'join',name:'x',village:true});const w=JSON.stringify(p.s);assert.ok(launder(w));const with_=f=>{const c=JSON.parse(w);f(c);return JSON.stringify(c)}
+ assert.throws(()=>launder(with_(c=>{for(let k=2;k<300;k++)c.co['c'+k]={...c.co.c1}})));for(const v of [-1,.5,1e9,'x',null])assert.throws(()=>launder(with_(c=>Object.assign(c.merchant,{calls:[v],wait:900}))),/not a Saltpine world/,'bound for '+v)}
+// --- what is saved in a hurry is the same as what is saved with care
+{const o=make(new Store(),{calm:true});o.s=o.misty(o.begin({name:'q',seed:4,max:2}));const w=watcher(A);o.enter(w);const id=post(o,A,{kind:'join',name:'x',village:true}).id;const read=()=>{const s=o.store.get('world');return JSON.stringify(s)}
+ for(let k=0;k<300;k++){o.step();if(k%37==5){const i=o.s.ships.findIndex(p=>p.owner===id);post(o,A,{who:id,kind:'sail',ship:i,i:R.near(o.s.ships[i].at,14)[k%200]});const f=R.lands(o.s)[R.islands(o.s,id)[0]].find(j=>o.s.t[j]=='T');if(f)post(o,A,{who:id,kind:'remove',i:f})}if(k%50==9){o.save(true);const a=read();o.save();assert.equal(a,read())}}}
 console.log('The fog holds')

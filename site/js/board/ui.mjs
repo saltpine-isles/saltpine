@@ -57,7 +57,7 @@ setInterval(()=>{
 },350)
 // a click on an animal, its farm or a workshop: it answers
 function poke(i){const n=voiceAt(s,i),e=n&&earshot(i);if(!e)return;const o={pan:e.pan,gap:.25,v:.35+.5*close_()};n.beast?call(n.beast,o):play(n.name,o)}
-let stream,base=null,expect=-1,code=''
+let stream,base=null,expect=-1,code='',self_=null
 function connect(){
  stream?.close();base=null
  stream=listen('events')
@@ -84,7 +84,7 @@ const house=roof($('views'),$('over'),{cover(on){hush(on);halt(on);if(!on&&!v.pl
 connect()
 addEventListener('saltpine-trouble',e=>toast('Trouble: '+e.detail,true))
 function receive(e){
- const m=JSON.parse(e.data)
+ const m=JSON.parse(e.data);if(m.own)self_=m.own // on a server: which company this browser plays, and which it may
  if(m.full){
  // the game itself was changed and started again: this page is from before
  if(code&&m.full.code&&m.full.code!==code)return location.reload()
@@ -113,7 +113,7 @@ function take(late=false){
  owed=false
  loadHomes(base.designs,[...new Set(Object.values(base.b).map(wearing).filter(Boolean))].sort(),base.looks);loadPeople(base.people,base.outfits)
  // the long lists only when they changed: the sea may have a million tiles and more
- const {t,isle,...rest}=base,a=Object.assign(structuredClone(rest),maps.take(base))
+ const {t,isle,...rest}=base,a=Object.assign(structuredClone(rest),maps.take(base),self_)
  const moved=onBoard(a)
  glide.from={};glide.road={};glide.t=performance.now()
  // the last move of each ship, in tiles; view.mjs works out which way that looks on screen
@@ -187,7 +187,7 @@ function visit(box){
  f.onsubmit=e=>{e.preventDefault();try{const to=serverAt(f.at.value);localStorage.setItem('saltpine.server',f.at.value.trim());location.assign(to)}catch(x){no.textContent=x.message;no.hidden=false}}
 }
 const seas=(on,least,most)=>(SEAS.includes(on)?SEAS:[...SEAS,on]).filter(n=>n>=least&&n<=most).map(n=>'<option value='+n+(n==on?' selected':'')+'>'+(n==1?'this size':n+' × '+n)).join('')
-const dice=()=>String(Math.floor(Math.random()*1e6))
+const dice=()=>String(Math.floor(Math.random()*1e9))
 async function worldsDialog(){
  const box=$('worlds').querySelector('.box');$('worlds').hidden=false
  box.innerHTML='<h2>Worlds</h2><p>Loading…</p>'

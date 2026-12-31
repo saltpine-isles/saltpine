@@ -43,6 +43,11 @@ if(!alone){
  setTimeout(()=>globalThis.dispatchEvent?.(new CustomEvent('saltpine-trouble',{detail:why})))
 }
 export const ask=ask_,listen=listen_
+// Gives a server its admin password. What comes back is what went wrong, or nothing
+export async function becomeAdmin(word){
+ const r=await fetch(asset('enter?as=admin'),{method:'POST',redirect:'manual',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'word='+encodeURIComponent(word)})
+ return r.type=='opaqueredirect'||r.ok?'':r.status==429?'Too many tries. Wait half a minute':r.status==401?'That is not the admin password':'That did not work'
+}
 // where a server is, from what a person typed: 'gamebox.local:8742'. Names at home rarely have https, others always should
 export function serverAt(text){
  const t=text.trim(),say=()=>{throw Error('That is no address of a server')};if(!t||/\s/.test(t))say()

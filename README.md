@@ -39,7 +39,7 @@ The world runs in a worker beside the page. The first tab you open hosts it, oth
 
 Nothing in here may lean on the art part, and a test sees to it. An art part has two doors: `art/js/page.mjs`, loaded by the board, and `art/js/kit.mjs`, loaded by the host.
 
-On a server the host can keep **fog**: every company has a chart of its own (`chartOf` in `rules.mjs`), and each browser is told only what its company may know (`snapshot` in `host.mjs`). Alone, everybody shares one chart, as ever.
+On a server the host can keep **fog**: every company has a chart of its own (`chartOf` in `rules.mjs`), and each browser is told only what its company may know (`snapshot` in `host.mjs`). Alone, everybody shares one chart, as ever. A company belongs to the browsers that founded it or picked its passcode, two pictures in the right order (`pick`), and a server may keep the worlds for admins (`role`).
 
 Worlds live in the browser's own storage and are sent nowhere. **World → File** keeps a copy of one you care about. A world begins small and grows where your ships sail, as far as you allow under **World**.
 

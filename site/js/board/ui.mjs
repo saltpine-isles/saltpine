@@ -3,7 +3,7 @@ import * as R from '../world/rules.mjs'
 import {SEAS} from '../world/mapgen.mjs'
 import {steps} from '../world/guide.mjs'
 import {patch,unruns,Maps} from '../world/sync.mjs'
-import {ask,listen,asset,alone,keepSafe,serverAt} from '../host/link.mjs'
+import {becomeAdmin,ask,listen,asset,alone,keepSafe,serverAt} from '../host/link.mjs'
 import {draw,tileOf,icon,minimap,legend,homes,reach,stats,styleOf,designOf,likeOf} from './view.mjs'
 import {unspinDir,spinDir} from '../world/turn.mjs'
 import {play,call,around,controls,wire,lately,hush} from '../sound/sound.mjs'
@@ -129,7 +129,7 @@ function take(late=false){
  if(s){shipSel=-1;isleSel=-1;draft=null;ring=-1;prevAt.length=drove.length=0;delete prevAt.trader;for(const k in course)delete course[k];$('worlds').hidden=true}
  }
  // a server knows which company this browser plays, and says so
- if(a.doors&&!choosing&&me!==a.you){me=a.you;passcode='';shipSel=-1;isleSel=-1;if(me){localStorage.setItem('saltpine.co',me);localStorage.setItem('saltpine.co@'+a.id,me)}rehome=true}
+ if(a.doors&&!choosing&&me!==a.you){me=a.you;shipSel=-1;isleSel=-1;if(me){localStorage.setItem('saltpine.co',me);localStorage.setItem('saltpine.co@'+a.id,me)}rehome=true}
  const first=!s||s.id!==a.id,old=s;s=a;R.christen(s);ready=true
  if(!first&&!late&&!moved&&!document.hidden&&!house.page)for(const [name,o] of changes(old,s,me,earshot))play(name,o)
  if(!s.co[me])joinDialog();else $('join').hidden=true
@@ -143,28 +143,42 @@ function take(late=false){
 
 // --- joining ------------------------------------------------------------------------
 // founding: the order is on its way. Over a slow line one clicks twice, and the news that a company joined redraws this window before the answer is here
-let founding=false,choosing=false,rehome=false,passcode=''
+let founding=false,choosing=false,rehome=false,knocking=false
 function joinDialog(){
- const j=$('join');if(founding&&!j.hidden||!j.hidden&&j.dataset.n==Object.keys(s.co).length)return
- j.hidden=false;j.dataset.n=Object.keys(s.co).length
- const list=Object.entries(s.co).filter(([,c])=>!c.ai).map(([id,c])=>'<button data-id="'+id+'"'+(s.doors?.[id]=='shut'?' title="Somebody else’s: you need its code"':'')+'><i class=dot style="background:'+c.color+'"></i>'+esc(c.name)+'<small>'+(s.doors?.[id]=='shut'?'needs its code · ':'')+R.census(s,id).all+' residents · '+(k=>k+(k==1?' island':' islands'))(s.tally?.[id]?.isles??R.islands(s,id).length)+'</small></button>').join('')
+ const j=$('join'),n=JSON.stringify([Object.keys(s.co),s.doors,s.admin]),typed=j.hidden?'':$('coname')?.value||'';if(!j.hidden&&(founding||knocking||j.dataset.n==n))return
+ j.hidden=false;j.dataset.n=n
+ const needs={shut:'needs its passcode',sealed:'somebody else’s, no passcode yet'},door=id=>s.admin?null:needs[s.doors?.[id]]
+ const list=Object.entries(s.co).filter(([,c])=>!c.ai).map(([id,c])=>'<button data-id="'+id+'"'+(door(id)?' title="'+(s.doors[id]=='shut'?'Somebody else’s: its two pictures let you in':'Whoever plays it can choose a passcode under Company. An admin can open it too')+'"':'')+'><i class=dot style="background:'+c.color+'"></i>'+esc(c.name)+'<small>'+(door(id)?door(id)+' · ':'')+R.census(s,id).all+' residents · '+(k=>k+(k==1?' island':' islands'))(s.tally?.[id]?.isles??R.islands(s,id).length)+'</small></button>').join('')
  const big=s.big,free=s.bigFree||0
  j.querySelector('.box').innerHTML='<h2>Saltpine Isles</h2><p>'+(alone?'Settle an island, build a town, sail and trade. You run a company of your own, and computer companies can join you as neighbors. In the end you light the Great Beacon.':'Settle an island, build a town, sail and trade. You run one company; everyone here has their own, with its own islands and coin. In the end you light the Great Beacon together.')+'</p>'+(list?'<div class=cap>Play as an existing company</div><div class=list>'+list+'</div>':'')+'<div class=cap>Found a new company</div><form><input id=coname maxlength=24 placeholder="Company name" required><button class=go>Found</button></form><div class=row><small title="Only how your buildings look; change it any time under Company">Looks (only looks, change any time)</small>'+Object.entries(R.cultures).map(([k,n],q)=>'<label class=fine style="display:flex;gap:4px;align-items:center"><input type=radio name=costyle style="flex:none;width:auto" value='+k+(q?'':' checked')+'>'+n+'</label>').join('')+'</div>'+(!big?'':'<div class=row><small>Start beside</small>'+[['','an island of your own'],['corner',big?'a corner of '+big+' ('+free+' of 4 free)':'']].filter(([,n])=>n).map(([k,n],q)=>'<label class=fine style="display:flex;gap:4px;align-items:center"><input type=radio name=cowhere style="flex:none;width:auto" value="'+k+'"'+(q?free?'':' disabled':' checked')+'>'+n+'</label>').join('')+'</div>')+'<div class=row><small>Begin with</small>'+[['village','a small village and a guide'],['shore','an empty shore']].map(([k,n])=>'<label class=fine style="display:flex;gap:4px;align-items:center" title="'+(k=='village'?'Sail in, see your people, then a checklist of first steps. The village is paid for from the coin and goods everybody starts with':'For those who know the way: only your boat and its cargo')+'"><input type=radio name=cobegin style="flex:none;width:auto" value='+k+((k=='village')==!localStorage.getItem('saltpine.knows')?' checked':'')+'>'+n+'</label>').join('')+'</div><p class=fine>'+(alone?'No account, nothing to install: your world is kept in this browser.':'No accounts: this browser remembers your choice.')+'</p>'+(alone?'<details><summary class=fine>Play with others</summary>'+elsewhere+'</details>':'')
- j.querySelectorAll('button[data-id]').forEach(b=>b.onclick=()=>s.doors?.[b.dataset.id]=='shut'?askCode(b):pick(b.dataset.id))
+ j.querySelectorAll('button[data-id]').forEach(b=>b.onclick=()=>door(b.dataset.id)&&s.doors[b.dataset.id]=='shut'?knock(b.dataset.id):pick(b.dataset.id))
+ if(typed)$('coname').value=typed
  if(alone)visit(j)
  j.querySelector('form').onsubmit=async e=>{e.preventDefault();if(founding)return;founding=true;j.querySelector('form button').disabled=true;const village=j.querySelector('input[name=cobegin]:checked')?.value=='village',out=await order({kind:'join',name:$('coname').value,style:j.querySelector('input[name=costyle]:checked')?.value,where:j.querySelector('input[name=cowhere]:checked')?.value,village}).finally(()=>{founding=false;const b=j.querySelector('form button');if(b)b.disabled=false});if(out?.id){keepSafe();await pick(out.id);if(village&&offers('walk')&&sees3d())house.go('walk','#arrive')}}
 }
 // can this browser draw the walk at all?
 const sees3d=()=>{try{return !!document.createElement('canvas').getContext('webgl2')}catch{return false}}
-// a company of somebody else's: the code that its own page shows (Company → Play it elsewhere) lets one in
-function askCode(b){
- if(b.nextElementSibling?.matches('form.code'))return b.nextElementSibling.code.focus()
- const f=document.createElement('form');f.className='visit code';f.innerHTML='<input name=code placeholder="XXXX-XXXX-XXXX" aria-label="The code of this company" autocapitalize=characters autocomplete=off spellcheck=false maxlength=20><button class=go>Play</button>'
- b.after(f);f.code.focus();f.onsubmit=e=>{e.preventDefault();pick(b.dataset.id,f.code.value)}
+// A passcode is two pictures of goods in the right order. The same page asks for one and lets one choose; done gets the two
+const picture=g=>gi(g)+'<small>'+esc(goods[g].name)+'</small>'
+function pictures(box,{title,text,go,back,done}){
+ let l=[]
+ const draw=()=>{box.querySelectorAll('.slots>span').forEach((e,k)=>{e.innerHTML=l[k]?picture(l[k]):'<small>'+['First','Second'][k]+'</small>'});box.querySelector('.go').disabled=l.length<2;box.querySelector('[data-clear]').disabled=!l.length}
+ box.innerHTML='<h2>'+title+'</h2><p class=fine>'+text+'</p><div class=slots><span></span><span></span><button data-clear>Clear</button></div><div class=pics>'+Object.keys(goods).map(g=>'<button data-p='+g+'>'+picture(g)+'</button>').join('')+'</div><p class="fine neg said" role=alert></p><div class=btns><button data-back>Back</button><button class=go>'+go+'</button></div>'
+ box.querySelectorAll('[data-p]').forEach(b=>b.onclick=()=>{if(l.length<2){box.querySelector('.said').textContent='';l.push(b.dataset.p);draw()}})
+ box.querySelector('[data-clear]').onclick=()=>{l=[];draw()};box.querySelector('[data-back]').onclick=back
+ box.querySelector('.go').onclick=async()=>{if(!(await done(l))){l=[];draw();box.querySelector('.said').textContent=$('notice').textContent}};draw()
 }
-async function pick(id,code){
- if(s.doors){if(!(await order({kind:'pick',who:id,...(code==null?{}:{code})},true)))return;choosing=false;passcode='';if(s.you!==id)rehome=true}
- me=id;localStorage.setItem('saltpine.co',id);localStorage.setItem('saltpine.co@'+s.id,id);$('join').hidden=true;tab='build';shipSel=-1;home();panel();hud()}
+function knock(id){
+ const j=$('join'),out=()=>{knocking=false;j.hidden=true;joinDialog()};knocking=true
+ pictures(j.querySelector('.box'),{title:esc(s.co[id].name),text:'Which two pictures, and in which order? Whoever plays this company sees them under Company.',go:'Play',back:out,done:async pics=>{const ok=await pick(id,pics);if(ok)knocking=false;return ok}})
+}
+function choosePasscode(){
+ const o=$('worlds'),shut=()=>{o.hidden=true};o.hidden=false
+ pictures(o.querySelector('.box'),{title:'Passcode of '+esc(s.co[me].name),text:'Choose two pictures. Whoever picks the same two in the same order can play this company, in any browser.'+(s.pics?' Other browsers that play it now have to pick the new ones.':''),go:'Keep these',back:shut,done:async pics=>{const ok=await order({kind:'passcode',pics});if(ok){shut();toast('Passcode kept')}return ok}})
+}
+async function pick(id,pics){
+ if(s.doors){if(!(await order({kind:'pick',who:id,...(pics?{pics}:{})},true)))return false;choosing=false;if(s.you!==id)rehome=true}
+ me=id;localStorage.setItem('saltpine.co',id);localStorage.setItem('saltpine.co@'+s.id,id);$('join').hidden=true;tab='build';shipSel=-1;home();panel();hud();return true}
 $('switch').onclick=()=>{me=null;choosing=!!s.doors;joinDialog()}
 
 // --- worlds: save a copy, load, start new (host.mjs keeps an autosave before any change) ---------
@@ -188,6 +202,15 @@ function visit(box){
 }
 const seas=(on,least,most)=>(SEAS.includes(on)?SEAS:[...SEAS,on]).filter(n=>n>=least&&n<=most).map(n=>'<option value='+n+(n==on?' selected':'')+'>'+(n==1?'this size':n+' × '+n)).join('')
 const dice=()=>String(Math.floor(Math.random()*1e9))
+// Worlds belong to the admins of a server. Everybody else sees which one is played, and where the password goes
+function players(box,L,now){
+ box.innerHTML='<h2>Worlds</h2><h3>Now playing</h3>'+now+'<p class=fine>'+(L.admins?'Starting, loading, saving and deleting worlds is for admins of this server.':'Worlds stay as they are here: whoever runs this server has set no admin password (ADMIN).')+'</p>'+(L.admins?'<form id=wadmin class=visit><input name=word type=password required placeholder="Admin password" aria-label="Admin password" autocomplete=off><button class=go>Enter</button></form>':'')+'<p style="text-align:right;margin-top:14px"><button id=wclose>Close</button></p>'
+ $('wclose').onclick=()=>$('worlds').hidden=true
+ if(L.admins)$('wadmin').onsubmit=async e=>{
+  e.preventDefault();const no=await becomeAdmin(e.target.word.value).catch(()=>'No connection');if(no){e.target.word.value='';return toast(no)}
+  connect();worldsDialog()
+ }
+}
 async function worldsDialog(){
  const box=$('worlds').querySelector('.box');$('worlds').hidden=false
  box.innerHTML='<h2>Worlds</h2><p>Loading…</p>'
@@ -197,6 +220,7 @@ async function worldsDialog(){
  const load=w=>w.ok?'<button class=danger data-load="'+w.file+'">Load</button>':''
  const dl=w=>L.take===false?'':'<button data-dl="'+(w.file||'current')+'" title="Keep this world as a file, with the houses and people made for it">File</button>'
  const C=L.current
+ if(L.admin===false)return players(box,L,row(C,''))
  box.innerHTML='<h2>Worlds</h2><p class=fine>'+(alone?'Your worlds are kept in this browser, on this device, and nowhere else. A browser may clear them when space runs short or when you clear its data, so keep a file of any world you care for. The world you leave is kept as an autosave first.':'Everyone on this server plays the same world. Loading or starting one changes it for all of them; the world you leave is kept as an autosave first.')+'</p>'
  +'<h3>Now playing</h3>'+row(C,dl(C))
  +'<form id=wsave><input id=wname maxlength=40 value="'+esc(C.name)+'"><button class=go>Save a copy</button><button type=button id=wrename title="Rename the world being played">Rename</button></form><form id=wgrow><label class=fine title="Where a ship reaches the end of the sea it goes on, and new islands lie there, up to this size. Nothing that stands is changed">The sea may grow to <select id=wmax>'+seas(C.sea.max,C.sea.wide,Math.max(L.most,C.sea.max))+'</select></label></form>'
@@ -865,13 +889,13 @@ function companyPanel(){
  if(by.length)h+='<p class=fine>Given so far: '+by.map(([c,G])=>'<b style="color:'+(s.co[c]?.color||'#fff')+'">'+esc(s.co[c]?.name||'?')+'</b> '+Object.entries(G).map(([g,v])=>n0(v)+' '+(g=='coin'?'coin':goods[g].name.toLowerCase())).join(', ')).join(' · ')+'</p>'
  }
  h+='<div class=cap>Companies</div>'+Object.entries(s.co).filter(([id])=>!s.co[id].folk||R.islands(s,id).some(k=>R.lands(s)[k].length>0)).map(([id,c])=>'<div class=corow><i class=dot style="background:'+c.color+'"></i><b>'+esc(c.name)+'</b>'+(c.ai?' <small style="width:auto">'+(c.folk?'island people':'neighbor')+' · plays itself</small>':'')+'<small>'+R.census(s,id).all+' residents · '+R.islands(s,id).map(k=>s.isles[k].name).join(', ')+'</small></div>'+(c.ai||id==me?'':'<div class="btns sub">'+[100,500,1000].map(n=>'<button data-present='+id+' data-n='+n+(co.coin<n?' disabled':'')+' title="Give '+esc(c.name)+' '+fmt(n)+' coin">Give '+fmt(n)+'</button>').join('')+'</div>')).join('')
- if(s.doors)h+='<div class=cap>Play it elsewhere</div><p class=fine>This company belongs to this browser. Its code lets another one play it too, and lets you back in should this browser forget, so write it down.</p>'+(passcode?'<p><b style="font-family:monospace;letter-spacing:1px;user-select:all">'+esc(passcode)+'</b></p>':'')+'<div class=btns>'+(passcode?'<button data-code=new title="The old code stops working, and every other browser that plays this company has to enter the new one">New code</button>':'<button data-code=show>Show its code</button>')+'</div>'
+ if(s.doors)h+='<div class=cap>Passcode</div><p class=fine>This browser always comes back to this company. Two pictures let another one in, and you, should this one forget.</p><div class=slots>'+[0,1].map(k=>'<span>'+(s.pics?picture(s.pics[k]):'<small>None yet</small>')+'</span>').join('')+'<button data-passcode>'+(s.pics?'Change':'Choose')+'</button></div>'
  h+='<div class=cap>Building style</div><div class=btns>'+Object.entries(R.cultures).map(([k,n])=>'<button data-style='+k+((co.style||'european')==k?' class=on':'')+'>'+n+'</button>').join('')+'</div>'
  h+='<div class=cap>Log</div><div class=log>'+s.log.filter(L=>L.c==null||L.c===me).slice(0,12).map(L=>'<div><small>'+Math.floor(L.t/120)+'m</small> '+esc(L.m)+'</div>').join('')+'</div>'
  if(!setHTML(h))return
  menuEl.querySelectorAll('button[data-keep]').forEach(b=>b.onclick=()=>order({kind:'purse',n:+b.dataset.keep}))
  menuEl.querySelectorAll('button[data-present]').forEach(b=>b.onclick=()=>order({kind:'present',to:b.dataset.present,n:+b.dataset.n}))
- menuEl.querySelectorAll('button[data-code]').forEach(b=>b.onclick=async()=>{const out=await order({kind:'code',...(b.dataset.code=='new'?{new:true}:{})});if(out?.code){passcode=out.code;panel()}})
+ menuEl.querySelectorAll('button[data-passcode]').forEach(b=>b.onclick=choosePasscode)
  menuEl.querySelectorAll('button[data-style]').forEach(b=>b.onclick=()=>order({kind:'style',style:b.dataset.style}))
  menuEl.querySelectorAll('button[data-give]').forEach(b=>b.onclick=async()=>{if(await order({kind:'give',i:+beacon,good:b.dataset.give,n:+b.dataset.n}))toast('Gave '+b.dataset.n+' '+(b.dataset.give=='coin'?'coin':goods[b.dataset.give].name.toLowerCase())+' to the Great Beacon')})
 }

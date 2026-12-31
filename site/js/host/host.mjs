@@ -6,9 +6,11 @@
 // A client is {say(event, text), from, me}; the host keeps notes of its own on it: event is null for a snapshot or 'walk'; from tells people apart (counting tabs
 // of one browser once).
 // me: on a server, a secret of the browser that asks, as a hash. With it a company belongs to the browsers that founded it
-// or gave its code (doors, below), and each is told what its own company may know. Without it, as when one plays alone,
-// nobody is asked and everyone sees the same.
-import {buildings,act,newLook,derive,census,islands,chartOf,changesOf,newlyCharted,advance,migrate,fresh,usable,footprint,fit,lands,at,seaOf,spanOf,N,VERSION,LARGEST,COMPANIES} from '../world/rules.mjs'
+// or picked its two pictures (doors, below), and each is told what its own company may know. Without it, as when one plays
+// alone, nobody is asked and everyone sees the same.
+// role: 'admin' for who gave the admin password, 'player' for who did not. Only an admin may look after worlds. Without a role,
+// where no password is asked, everybody may.
+import {buildings,act,newLook,derive,census,islands,chartOf,changesOf,newlyCharted,goods,advance,migrate,fresh,usable,footprint,fit,lands,at,seaOf,spanOf,N,VERSION,LARGEST,COMPANIES} from '../world/rules.mjs'
 import {sow,SEAS,CELL} from '../world/mapgen.mjs'
 import {Store} from './store.mjs'
 import {diff,runs,runsOf,unruns,pack as rolled,unpack as unrolled,charted,uncharted} from '../world/sync.mjs'
@@ -16,6 +18,9 @@ import {shelf,Clash} from './shelf.mjs'
 import {pack,parts,unpack} from './share.mjs'
 import {build} from '../config.mjs'
 
+// A company's passcode: two of these pictures, in the right order. That is few to choose from, so wrong ones make one wait (pick)
+export const PICTURES=Object.keys(goods)
+const isPasscode=l=>Array.isArray(l)&&l.length==2&&l.every(p=>PICTURES.includes(p))
 const KEEP=3 // autosaves, besides the newest of every other world
 export const BIG=8e6 // characters in a world somebody brings along
 const newId=()=>'w'+Date.now().toString(36)+Math.random().toString(36).slice(2,6)
@@ -101,8 +106,9 @@ const empty={n:0,slots:{},list:()=>[],get:()=>null,version:()=>null,act:away,cle
 
 export class Host{
  // most: how many squares of sea across a world may grow to here. kit: the art part, if this copy has one. bring: whether people may bring worlds from their own files; code: the version told to pages, which reload when it changes
- // fog: every company sees only what it has charted itself. take: whether whole worlds may be taken along as files: they show everything. random: for the codes of companies. calm: orders are kept a second or two later, several at once, where the clock is running anyway
- constructor(store,{bring=true,most=LARGEST,log=console.log,code=build,kit=null,fog=false,take=!fog,random=Math.random,calm=false}={}){
+ // fog: every company sees only what it has charted itself. take: whether whole worlds may be taken along as files: they show everything; an admin always may. admins: whether there is a password to become one. random: for the names of locks. calm: orders are kept a second or two later, several at once, where the clock is running anyway
+ constructor(store,{bring=true,most=LARGEST,log=console.log,code=build,kit=null,fog=false,take=!fog,admins=false,random=Math.random,calm=false,now=Date.now}={}){
+  this.admins=admins;this.now=now;this.tries=new Map()
   this.fog=fog;this.take=take;this.random=random;this.calm=calm;this.due=false;this.keys=store.get('keys')||{};this.out=new Map();this.raw=null;this.store=store;this.most=most;this.bring=bring;this.code=code;this.kit=kit;this.clients=new Set();this.views=new Map()
   const old=opened(store.get('world'))
   // an old copy of the game, left open in some tab, must not take a newer world for a broken one
@@ -155,7 +161,8 @@ export class Host{
  }
 
  // --- whose company is whose ------------------------------------------------------------------------------------------
- // this.keys: lock → {keys: the hashes of the browsers it opens to, code: what lets another in}. They are kept apart from the
+ // this.keys: lock → {keys: the hashes of the browsers it opens to, pics: the two pictures that let another in, or null as
+ // long as nobody chose any}. They are kept apart from the
  // worlds, which only say which lock hangs on which company (s.locks): so no save holds a secret, and loading an old one
  // brings back nobody who was sent out. A company without a lock, from a world begun alone or before there were any,
  // belongs to whoever takes it first. s.playing: which of its companies each browser plays.
@@ -163,15 +170,24 @@ export class Host{
  mine(me,c){return !!this.lock(c)?.keys.includes(me)}
  plays(me){const c=me!=null&&Object.hasOwn(this.s.playing||{},me)?this.s.playing[me]:null;return c&&this.s.co[c]&&this.mine(me,c)?c:null}
  letters(n){const abc='ABCDEFGHJKMNPQRSTUVWXYZ23456789';return Array.from({length:n},()=>abc[Math.floor(this.random()*abc.length)]).join('')}
- newCode(){return [4,4,4].map(n=>this.letters(n)).join('-')} // 31¹²: nobody tries them all
  enroll(me,c){
-  let l=this.lock(c);if(!l){const id=this.letters(20);l=this.keys[id]={code:this.newCode(),keys:[]};(this.s.locks??={})[c]=id}
+  let l=this.lock(c);if(!l){const id=this.letters(20);l=this.keys[id]={pics:null,keys:[]};(this.s.locks??={})[c]=id}
   if(!l.keys.includes(me))l.keys=[...l.keys,me].slice(-40);(this.s.playing??={})[me]=c;this.store.put('keys',this.keys)
  }
- pick(me,c){
+ // After three wrong passcodes a company listens to no more for a while, twice as long after each. Whoever is in stays in
+ guess(id,pics){
+  const l=this.keys[id],t=this.tries.get(id)??{n:0,till:0},wait=Math.ceil((t.till-this.now())/1000)
+  if(wait>0)throw Error('Too many wrong passcodes. Wait '+(wait<100?wait+' seconds':Math.ceil(wait/60)+' minutes'))
+  if(isPasscode(pics)&&pics.every((p,k)=>p===l.pics[k])){this.tries.delete(id);return}
+  t.n++;if(t.n>=3)t.till=this.now()+Math.min(600,5*2**(t.n-3))*1000;this.tries.set(id,t);throw Error('Those are not the pictures, or not in that order')
+ }
+ pick(me,c,role){
   const co=typeof c.who=='string'&&Object.hasOwn(this.s.co,c.who)?this.s.co[c.who]:null;if(!co||co.ai)throw Error('No such company')
   const l=this.lock(c.who)
-  if(l&&!l.keys.includes(me)&&String(c.code??'').toUpperCase().replace(/[^A-Z0-9]/g,'')!==l.code.replace(/-/g,''))throw Error(c.code!=null?'That is not the code of '+co.name:co.name+' belongs to somebody else. Its code lets you in')
+  if(l&&!l.keys.includes(me)&&role!='admin'){
+   if(!l.pics)throw Error(co.name+' has no passcode yet: whoever plays it can choose one under Company')
+   if(c.pics==null)throw Error(co.name+' belongs to somebody else. Its passcode lets you in');this.guess(this.s.locks[c.who],c.pics)
+  }
   this.enroll(me,c.who)
  }
  // --- fog ---------------------------------------------------------------------------------------------------------------
@@ -190,7 +206,8 @@ export class Host{
  key(me){return this.s.charts?this.plays(me)??'':''}
  seenBy(key){const s=this.s;return !s.charts?s.seen:key?chartOf(s,key):[]}
  eyes(me){return this.seenBy(this.key(me))}
- own(me){return me==null?null:{you:this.plays(me),doors:Object.fromEntries(Object.entries(this.s.co).filter(([,c])=>!c.ai).map(([id])=>[id,this.mine(me,id)?'mine':this.lock(id)?'shut':'free']))}}
+ // doors: 'mine', 'free' for whoever comes first, 'shut' behind a passcode, or 'sealed' as long as there is none
+ own(me,role){if(me==null)return null;const you=this.plays(me);return {you,pics:you?this.lock(you).pics:null,admin:role=='admin',doors:Object.fromEntries(Object.entries(this.s.co).filter(([,c])=>!c.ai).map(([id])=>[id,this.mine(me,id)?'mine':(l=>!l?'free':l.pics?'shut':'sealed')(this.lock(id))]))}}
  met(seen){const s=this.s,met=new Set();if(s.charts)for(let i=0;i<s.isle.length;i++)if(seen[i]&&s.isle[i]>=0)met.add(s.isle[i]);return met}
  snapshot(me=null){const key=this.key(me),s=fit(this.s),seen=this.seenBy(key);return {...this.rest(key,seen,this.met(seen)),t:s.t.map((v,i)=>seen[i]?v:'?'),isle:s.isle.map((v,i)=>seen[i]?v:-1)}}
  // all but the two long lists
@@ -243,7 +260,7 @@ export class Host{
   }
   v.todo=[];v.moved=false;let full=null
   for(const c of clients){
-   const fresh_=change===null||c.view!==key||c.on!==s,own=JSON.stringify(this.own(c.me))
+   const fresh_=change===null||c.view!==key||c.on!==s,own=JSON.stringify(this.own(c.me,c.role))
    c.say(null,'{"seq":'+v.seq+(c.me!=null&&(fresh_||own!==c.own)?',"own":'+own:'')+','+(fresh_?full??=whole():change)+'}');c.view=key;c.own=own;c.on=s
   }
   v.seq++
@@ -301,12 +318,16 @@ export class Host{
  }
 
  // an order from a company. me: the browser that gives it, on a server
- order(c,me=null){
+ order(c,me=null,role=''){
   const s=this.s,homes=this.homes
   if(me!=null){
-   if(c.kind=='pick'){this.pick(me,c);this.save();this.send(this.key(me));return {ok:true,id:c.who}}
+   if(c.kind=='pick'){this.pick(me,c,role);this.save();this.send(this.key(me));return {ok:true,id:c.who}}
    if(c.kind!='join'&&!this.mine(me,c.who))throw Error(s.co[c.who]?'That company is not yours to run':'Join a company first')
-   if(c.kind=='code'){if(c.new){Object.assign(this.lock(c.who),{code:this.newCode(),keys:[me]});this.store.put('keys',this.keys);this.send()}return {ok:true,id:c.who,code:this.lock(c.who).code}}
+   // the first passcode lets others in; a different one also sends out whoever came in by the old
+   if(c.kind=='passcode'){
+    if(!isPasscode(c.pics))throw Error('Choose two pictures')
+    const l=this.lock(c.who),was=l.pics;l.pics=[...c.pics];if(was&&String(was)!==String(l.pics))l.keys=[me];this.tries.delete(s.locks[c.who]);this.store.put('keys',this.keys);this.send();return {ok:true,id:c.who}
+   }
   }
   if(s.co[c.who]?.ai)throw Error('That company plays itself')
   if(c.kind=='dress'&&c.look!=null){
@@ -321,13 +342,15 @@ export class Host{
  }
 
  // --- what pages ask ---------------------------------------------------------------------------------------------------
- ask({method='GET',path,body='',me=null}){
+ ask({method='GET',path,body='',me=null,role=''}){
+  const keeper=!role||role=='admin'
   try{
    fit(this.s) // a world from a file may have been looked at in between
    if(method=='POST'){
     const c=JSON.parse(body)??{};if(path=='act'||path=='world')c.who=typeof c.who=='string'?c.who.slice(0,12):null // a company (on a walk it is a person)
     if(path=='world'&&me!=null&&!this.mine(me,c.who))c.who=null
-    if(path=='act')return json(this.order(c,me))
+    if(path=='act')return json(this.order(c,me,role))
+    if(path=='world'&&!keeper)return no('Only an admin may look after the worlds',403)
     if(path=='world')return json({ok:true,...this.world(c)})
     if(path=='walk'){if(me!=null&&this.out.get(c.id)?.me!==me)throw Error('Nobody by that name is out walking');if(c.game)this.crowd.play(c.id,c.game,reach=>this.kit.place(this.s,c.game.hall,reach));else this.crowd.take(c);return {status:204,type:null,body:null}}
     if(path=='designs'||path=='people'){const out=(path=='people'?this.persons:this.homes).act(c);this.send();return json({ok:true,...out})}
@@ -338,9 +361,10 @@ export class Host{
    if(path=='people')return json(this.persons.list())
    if(path=='looks')return json(this.homes.slots)
    if(path=='outfits')return json(this.persons.slots)
-   if(path=='worlds')return json({current:this.summary(this.s,null,Date.now()),saves:this.list('saves'),autosaves:this.list('autosave'),keep:KEEP,bring:this.bring,most:this.most,take:this.take})
+   if(path=='worlds'&&!keeper)return json({current:this.summary(this.s,null,Date.now()),admin:false,admins:this.admins})
+   if(path=='worlds')return json({...(role?{admin:true}:{}),current:this.summary(this.s,null,Date.now()),saves:this.list('saves'),autosaves:this.list('autosave'),keep:KEEP,bring:this.bring,most:this.most,take:this.take||role=='admin'})
    // a whole world shows what nobody has charted yet
-   if(!this.take&&/^(worlds|files)\//.test(path))return no('This server keeps its worlds to itself: a file would show what lies in the fog',403)
+   if(/^(worlds|files)\//.test(path)&&!(keeper&&(this.take||role)))return no(role?'Only an admin may take worlds along':'This server keeps its worlds to itself: a file would show what lies in the fog',403)
    if(path=='worlds/current')return json(short(this.s))
    // a world to take along, with what was made for it (share.mjs)
    const take=path.match(/^files\/(names\/)?(.+)$/);if(take&&(take[2]=='current'||isSave(take[2])&&this.store.has(take[2])))return json(pack(short(take[2]=='current'?this.s:opened(this.store.get(take[2]))),this.homes,this.persons,{names:!!take[1]}))

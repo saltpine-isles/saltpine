@@ -182,6 +182,24 @@ export const levels=[
 ]
 // the Great Beacon is shared: it opens when the whole archipelago has this many merchants
 export const BEACON={merchants:100,goal:{coin:4000,stone:40,tools:30,finery:20}}
+// The lights come after it: smaller towers on islands far from the Beacon and from one another. A lit one clears the fog
+// round it for every company at once, and with the last (need: how many, by how far the sea may grow) all of the sea lies
+// open. Every keeper wishes for something else, on top of the goal they all share: one wish at first, then two, three for
+// the last, so that a later light takes more kinds of goods and more trade routes, not more of the same.
+export const LIGHTS={apart:36,reach:30,need:[5,7,9,12],goal:{coin:600,glass:8}}
+export const WISHES={
+ candles:{goal:{honey:18},say:'candles of beeswax for the lamp'},
+ parlor:{goal:{furniture:10},say:'a parlor to sit in'},
+ rum:{goal:{rum:8},say:'rum, from an island where cane grows'},
+ winter:{goal:{woollens:18},say:'something warm for the winter'},
+ supper:{goal:{bread:8,cheese:8,meat:8,apple:8},say:'a proper supper, with four things on the table'},
+ pearls:{goal:{pearls:6},say:'pearls, which only the island people find'},
+ brandy:{goal:{brandy:8},say:'apple brandy, from an island of orchards without cane'},
+ stairs:{goal:{iron:12,tools:8},say:'an iron stair, and the tools to keep it'},
+ mead:{goal:{mead:8},say:'mead, from an island without cane or apples'},
+ flags:{goal:{cloth:18},say:'cloth for signal flags'},
+ party:{goal:{finery:8,sugar:12},say:'finery and sugar for a party'}
+}
 const B=(name,cat,size,site,cost,upkeep,lvl,desc,more={})=>({name,cat,size,site,cost,upkeep,lvl,desc,...more})
 export const buildings={
  hall:B('Hall','Infrastructure',[3,3],'shore',{},0,0,'Your first claim: storage 60, dock and road hub. Timber 8 and tools 3 come from a ship moored within 4 tiles',{depot:60,ship:{timber:8,tools:3},first:true}),
@@ -240,6 +258,7 @@ export const buildings={
  statue:B('Statue','Ornaments',[1,1],'land',{coin:150,stone:4},0,2,'Somebody who did something once',{deco:true}),
  palisade:B('Palisade','Ornaments',[1,1],'land',{coin:10,timber:1},0,1,'Pointed stakes. Side by side they join, and they catch the water of a sea serpent (a game at the Game hall)',{deco:true,joins:true}),
  tower:B('Firework tower','Ornaments',[1,1],'land',{coin:200,stone:8,iron:2},0,2,'Climb it on a walk for the view. When a sea serpent comes (a game at the Game hall) it fires by itself',{deco:true}),
+ light:B('Lighthouse','Public',[1,1],'shore',{coin:200,timber:4,stone:8},0,0,'A light for an island far from the Great Beacon and from every other light. Once lit it clears the fog '+LIGHTS.reach+' tiles round, for everybody. Each one wants glass, coin and a wish of its keeper’s, and every company can give',{light:true,after:true}),
  beacon:B('Great Beacon','Public',[2,2],'shore',{coin:500,stone:10},0,0,'Shared victory. Opens at 100 merchants across the archipelago; every company can contribute',{beacon:true})
 }
 // what level o of a building stands at: its storage, its upkeep, its name
@@ -331,6 +350,7 @@ export function widen(s,x,y){
  for(let v=top;v<top+CELL;v++)for(let u=left;u<left+CELL;u++){const i=v*W+u;s.t[i]='~';s.isle[i]=-1;s.seen[i]=false;for(const c in s.charts)s.charts[c][i]=0}
  square(s,s.seed||0,{x,y,left,top})
  s.sea={...s.sea,open:[...s.sea.open,[x,y]]};s.ver++
+ if(s.bright)unveil(s) // with every light lit, no fog comes back
  return true
 }
 // the tile of what there is that lies nearest to a place, counted from home, that may be beyond it
@@ -379,6 +399,10 @@ export function chart(s,list,c){
  for(const j of l)s.seen[j]=true;surround(s.seen,l);jot(s,s.seen,l)
 }
 export const reveal=(s,i,r,c)=>chart(s,near(i,r),c)
+// what a light shows, and what the last of them does: to these companies, or to everybody
+const everybody=s=>s.charts?Object.keys(s.charts):[undefined]
+const shine=(s,a,to=everybody(s))=>{const l=near(+a,LIGHTS.reach).filter(j=>s.t[j]!='?');for(const c of to)chart(s,l,c)}
+const unveil=(s,to=everybody(s))=>{const l=[];for(let j=0;j<N;j++)if(s.t[j]!='?')l.push(j);for(const c of to)chart(s,l,c)}
 // Sailing round something charts it: haze shut in by charted tiles on every side clears, up to POCKET
 // tiles at once (even the big island and the water about it fits; the rest of the world, once ringed, does not).
 // list: the tiles just charted. What reaches the edge of the map is not shut in.
@@ -429,7 +453,9 @@ export function join(s,name,color,style,where,village=false){
  const site=village?villageSite(s,open):null,spot=site?site.v.ship:open.length?shore(s,open[0]):s.merchant.at
  launch(s,id,spot,{...SHIP.kit},true)
  reveal(s,spot,10,id)
- if(s.charts)for(const [a,o] of Object.entries(s.b))if(o.n=='beacon')reveal(s,+a,8,id) // the Great Beacon is everyone's
+ if(s.charts)for(const [a,o] of Object.entries(s.b))if(lamp(o))reveal(s,+a,8,id) // the Great Beacon is everyone's, and so are the lights
+ if(s.charts)for(const a of lightsOf(s))if(s.b[a].lit)shine(s,a,[id])
+ if(s.charts&&s.bright)unveil(s,[id])
  note(s,name+' joins the archipelago')
  if(site)startVillage(s,id,site);else if(village)note(s,'No room here for a village to begin with: place your hall yourself',id)
  settle(s) // the companies the server plays (ai.mjs) are there from the first player on
@@ -666,6 +692,30 @@ export function census(s,c){
  return {by,all:by[0]+by[1]+by[2],atLeast:t=>by.slice(t).reduce((a,b)=>a+b,0)}
 }
 export const beaconOpen=s=>census(s).by[2]>=BEACON.merchants
+// the Great Beacon and the lights: everybody gives to them (order give), and o.fund says what has been given
+export const lamp=o=>o?.n=='beacon'||o?.n=='light'
+export const lampName=(s,a)=>s.b[a].n=='beacon'?'the Great Beacon':'the light on '+s.isles[s.isle[a]].name
+export const goalOf=o=>o.n=='beacon'?BEACON.goal:(o.wish||[]).reduce((m,w)=>{for(const [g,v] of Object.entries(WISHES[w]?.goal||{}))add(m,g,v);return m},{...LIGHTS.goal})
+export const raised=o=>{const l=Object.entries(goalOf(o));return l.reduce((a,[g,v])=>a+Math.min(1,(o.fund?.[g]||0)/v),0)/l.length}
+// the goods that count toward part g of a goal: the Beacon takes either twin, a keeper means what the wish says
+export const suits=(s,o,g)=>o.n=='beacon'?kin[g]:spirits[g]?Object.keys(s.brands||{}).filter(x=>s.brands[x]==g):[g]
+export const partName=(o,g)=>g=='coin'?'coin':o.n=='beacon'?needName(g):(spirits[g]||goods[g].name).toLowerCase()
+export const wishText=o=>(o.wish||[]).map(w=>WISHES[w]?.say).filter(Boolean).join('; and ')
+// the same in few words: the goods alone
+export const wishGoods=list=>list.flatMap(w=>Object.keys(WISHES[w]?.goal||{})).map(g=>(spirits[g]||goods[g].name).toLowerCase()).join(', ')
+export const lightsOf=s=>Object.keys(s.b).filter(a=>s.b[a].n=='light').map(Number)
+export const lightsNeeded=s=>LIGHTS.need[Math.min(LIGHTS.need.length,Math.max(1,seaOf(s).max||1))-1]
+// a light that has been given something stays, and so does the Beacon
+export const lasting=o=>o.n=='beacon'||o.n=='light'&&(!!o.lit||Object.keys(o.fund||{}).length>0)
+// What the keeper of company c's next light, on island k, will wish for: what has been wished for least, then what is
+// not made on that island, and for the first two something simple. Only what comes from land that c knows of, so that no wish tells of islands still in the fog.
+export function wishesFor(s,c,k){
+ const all=lightsOf(s).map(a=>s.b[a]),n=all.length+1,many=n>=lightsNeeded(s)?3:n>lightsNeeded(s)/2?2:1
+ const seen=chartOf(s,c),known=s.isles.filter((I,j)=>I.of==null&&lands(s)[j].some(i=>seen[i])),still={rum:I=>I.crops.includes('cane'),brandy:I=>I.crops.includes('apple')&&!I.crops.includes('cane'),mead:I=>!I.crops.includes('apple')&&!I.crops.includes('cane'),pearls:I=>s.co[I.owner]?.folk}
+ const here=new Set(Object.keys(s.b).filter(a=>s.isle[a]==k&&buildings[s.b[a].n].make).flatMap(a=>Object.keys(yields(s,a)).map(g=>s.brands?.[g]||g)))
+ const rank=(w,j)=>all.filter(o=>o.wish?.includes(w)).length*1e4+(Object.keys(WISHES[w].goal).some(g=>here.has(g))?1e3:0)+(n<3&&Object.keys(WISHES[w].goal).length>1?500:0)+(j*7+k*5)%Object.keys(WISHES).length
+ return Object.keys(WISHES).map((w,j)=>[w,rank(w,j)]).filter(([w])=>!still[w]||known.some(still[w])).sort((a,b)=>a[1]-b[1]).slice(0,many).map(([w])=>w)
+}
 export function unlocked(s,c,n){
  const d=buildings[n],co=s.co[c]
  if(!co)return false
@@ -718,6 +768,10 @@ export function canBuild(s,c,n,i,rot=0){
  }else if(I.owner!==c)return {err:I.owner?I.name+' belongs to '+s.co[I.owner].name:'Claim '+I.name+' with an outpost first',tiles}
  if(d.one&&Object.entries(s.b).some(([a,o])=>o.n==n&&s.isle[a]==k))return {err:I.name+' has a '+d.name.toLowerCase()+' already',tiles}
  if(d.beacon&&Object.values(s.b).some(o=>o.n=='beacon'))return {err:'The Great Beacon already stands',tiles}
+ if(d.light){
+ const [x,y]=xy(i),off=a=>Math.hypot(xy(+a)[0]-x,xy(+a)[1]-y),a=Object.keys(s.b).filter(a=>lamp(s.b[a])).sort((p,q)=>off(p)-off(q))[0]
+ if(a!=null&&off(a)<LIGHTS.apart)return {err:'Too near '+lampName(s,a)+' · '+LIGHTS.apart+' tiles apart, this is '+Math.floor(off(a)),tiles}
+ }
  for(const [g,v] of Object.entries(costOf(s,n,i))){
  if(g=='coin'){if(co.coin<v)return {err:'Need '+v+' coin',tiles,k,short:true};continue}
  if((I.stock[g]||0)<v)return {err:'Need '+v+' '+goods[g].name.toLowerCase()+' on '+I.name,tiles,k,short:true}
@@ -917,17 +971,17 @@ function loadKit(s,p,k){
 
 // fell the trees on tile j: two timber, or nothing for saplings
 const fell=(s,j)=>{const n=s.young?.[j]!=null?0:2;s.t[j]='.';if(s.young)delete s.young[j];return n}
-// what company c can give the beacon at a of good g right now, and where it comes from:
-// coin from the treasury, goods from the beacon island's store if c holds it, else c's ship moored there
+// what company c can give the beacon or light at a of good g right now, and where it comes from:
+// coin from the treasury, goods from that island's store if c holds it, else c's ship moored there
 // or c's cart standing on a road at the beacon's foot
 export const foot=(s,a)=>new Set(footprint(a,s.b[a].n,s.b[a].rot).flatMap(side).filter(j=>s.roads[j]))
 export function giveable(s,c,a,g){
- const o=s.b[a],k=s.isle[a],I=s.isles[k],left=Math.max(0,BEACON.goal[g]-(o.fund[g]||0))
+ const o=s.b[a],k=s.isle[a],I=s.isles[k],left=Math.max(0,goalOf(o)[g]-(o.fund[g]||0)),fit_=suits(s,o,g)
  if(g=='coin')return {n:Math.min(left,Math.max(0,Math.floor(s.co[c].coin))),from:'your treasury'}
  // either twin of a good counts
- if(I.owner===c){const x=[...kin[g]].sort((a,b)=>(I.stock[b]||0)-(I.stock[a]||0))[0];return {n:Math.min(left,Math.floor(I.stock[x]||0)),from:I.name+'\'s store',good:x}}
- const by=s.ships.filter(p=>p.owner===c&&!p.path.length&&(docks(s,k).has(p.at)||p.cart&&foot(s,a).has(p.at))),x=kin[g].find(x=>by.some(p=>p.cargo[x]>=1)),p=x&&by.find(p=>p.cargo[x]>=1)
- return p?{n:Math.min(left,p.cargo[x]),from:(p.cart?'the cart ':'the ')+p.name+(p.cart?'':'\'s hold'),ship:p,good:x}:{n:0,from:null,why:'moor a ship carrying it at '+I.name+', or drive a cart to the beacon'}
+ if(I.owner===c){const x=[...fit_].sort((a,b)=>(I.stock[b]||0)-(I.stock[a]||0))[0];return {n:Math.min(left,Math.floor(I.stock[x]||0)),from:I.name+'\'s store',good:x}}
+ const by=s.ships.filter(p=>p.owner===c&&!p.path.length&&(docks(s,k).has(p.at)||p.cart&&foot(s,a).has(p.at))),x=fit_.find(x=>by.some(p=>p.cargo[x]>=1)),p=x&&by.find(p=>p.cargo[x]>=1)
+ return p?{n:Math.min(left,p.cargo[x]),from:(p.cart?'the cart ':'the ')+p.name+(p.cart?'':'\'s hold'),ship:p,good:x}:{n:0,from:null,why:'moor a ship carrying it at '+I.name+', or drive a cart to '+(o.n=='beacon'?'the beacon':'the light')}
 }
 // --- what a building looks like, settled once ------------------------------------------------------------
 // The board draws from these and from nothing else, so what stands never changes its face because something
@@ -997,7 +1051,8 @@ function act_(s,c){
  if(o.n=='house')Object.assign(o,{tier:0,pop:0,bad:0})
  if(d.make)o.p=0
  if(d.brand&&!s.brands?.[brandOf(s,r.k)]){(s.brands??={})[brandOf(s,r.k)]=I.crops.includes('cane')?'rum':I.crops.includes('apple')?'brandy':'mead';christen(s)}
- if(d.beacon)o.fund={}
+ if(d.beacon||d.light)o.fund={}
+ if(d.light){o.wish=wishesFor(s,who,r.k);s.bright??=false}
  s.b[c.i]=o;s.ver++
  // the water under a pier belongs to the island while it stands, and ships steer around it
  for(const j of r.tiles)if(s.t[j]=='~'){s.isle[j]=r.k;for(const p of [...s.ships,s.merchant])if(p.path.includes(j))p.path=route(s,p.at,new Set([p.path.at(-1)]),p===s.merchant?false:true,p.owner)||[]}
@@ -1008,8 +1063,9 @@ function act_(s,c){
  // (the island people chart nothing for others: they are there to be found)
  if(!co.folk){chart(s,[...new Set(lands(s)[r.k].flatMap(j=>near(j,OFFING)))],who);note(s,co.name+' claims '+I.name,who)}}
  if(d.beacon)note(s,co.name+' lays the Great Beacon foundation on '+I.name+' · every company can contribute')
+ if(d.light)note(s,co.name+' lays the foundation of a light on '+I.name+' · its keeper wants '+wishGoods(o.wish))
  if(!co.folk)reveal(s,c.i,d.depot?8:3,who)
- if(d.beacon)for(const id in s.charts)reveal(s,c.i,8,id) // seen from everywhere: everyone may give to it
+ if(d.beacon||d.light)for(const id in s.charts)reveal(s,c.i,8,id) // seen from everywhere: everyone may give to it
  return
  }
  case 'remove':{
@@ -1022,7 +1078,7 @@ function act_(s,c){
  const n=fell(s,i);s.ver++;add(s.isles[s.isle[i]].stock,'timber',Math.min(n,room(s,s.isle[i],'timber')));return
  }
  const a=mineAt(i),o=s.b[a],d=buildings[o.n],k=s.isle[a]
- if(d.ship||d.beacon)err(d.name+' is permanent')
+ if(d.ship||lasting(o))err(d.name+(d.light?': what was given to it cannot be taken back':' is permanent'))
  for(const from of [d.cost,...(d.ups||[]).slice(0,(o.lv||1)-1).map(u=>u.cost)])for(const [g,v] of Object.entries(from))if(g!='coin')add(s.isles[k].stock,g,Math.floor(v/2))
  for(const j of footprint(a,o.n,o.rot))if(s.t[j]=='~')s.isle[j]=-1
  delete s.b[a];s.ver++
@@ -1134,12 +1190,12 @@ function act_(s,c){
  if(!int(c.i,0,N-1))err('Choose a place to '+(p.cart?'go':'sail')+' to')
  if(p.cart){
  // onto a road, or to the door of that island's store
- const k=seen[c.i]?s.isle[c.i]:-1,lamp=seen[c.i]&&s.b[derive(s).occ[c.i]]?.n=='beacon'?derive(s).occ[c.i]:-1;footing(s,p)
+ const k=seen[c.i]?s.isle[c.i]:-1,light=seen[c.i]&&lamp(s.b[derive(s).occ[c.i]])?derive(s).occ[c.i]:-1;footing(s,p)
  if(k<0)err('A cart keeps to the roads')
- if(lamp>=0&&!foot(s,lamp).size)err('No road touches the Great Beacon yet')
- const path=s.roads[c.i]?trail(s,p.at,new Set([c.i])):lamp>=0?trail(s,p.at,unclaimed(s,foot(s,lamp),p)):drive(s,p,k)
+ if(light>=0&&!foot(s,light).size)err('No road touches '+lampName(s,light)+' yet')
+ const path=s.roads[c.i]?trail(s,p.at,new Set([c.i])):light>=0?trail(s,p.at,unclaimed(s,foot(s,light),p)):drive(s,p,k)
  if(!path)err('No road leads there yet')
- p.path=path;p.route.on=false;p.st=!path.length?'Standing by':s.roads[c.i]?'On the road':'Bound for '+(lamp>=0?'the Great Beacon':s.isles[k].name);return
+ p.path=path;p.route.on=false;p.st=!path.length?'Standing by':s.roads[c.i]?'On the road':'Bound for '+(light>=0?lampName(s,light):s.isles[k].name);return
  }
 
  // uncharted: explore toward it. Charted water beside the land, or held by another ship:
@@ -1232,22 +1288,27 @@ function act_(s,c){
  note(s,'The '+s.ships.at(-1).name+' is launched',who);return
  }
  case 'give':{
- // contribute coin or goods to the Great Beacon
+ // contribute coin or goods to the Great Beacon, or to a light
  const a=lit(c.i)?derive(s).occ[c.i]:-1
- if(!(a>=0)||s.b[a].n!='beacon')err('Choose the Great Beacon')
- const o=s.b[a],g=c.good,k=s.isle[a]
- if(co.ai)err('The beacon is for the players to light')
- if(!Object.hasOwn(BEACON.goal,g))err('The beacon needs coin, stone, tools and finery')
- if(BEACON.goal[g]<=(o.fund[g]||0))err('That part is complete')
+ if(!(a>=0)||!lamp(s.b[a]))err('Choose the Great Beacon or a light')
+ const o=s.b[a],g=c.good,k=s.isle[a],goal=goalOf(o),to=lampName(s,a)
+ if(co.ai)err('The '+(o.n=='beacon'?'beacon is':'lights are')+' for the players to light')
+ if(!Object.hasOwn(goal,g))err((o.n=='beacon'?'The beacon':'This light')+' needs '+Object.keys(goal).map(x=>partName(o,x)).join(', '))
+ if(goal[g]<=(o.fund[g]||0))err('That part is complete')
  // c.n is the amount offered; without one, everything that can be given now
  const src=giveable(s,who,a,g),n=Math.min(src.n,int(c.n,1,99999)?c.n:src.n)
- if(n<=0)err(src.from?'Nothing to give from '+src.from:'To give '+goods[g].name.toLowerCase()+', '+src.why)
+ if(n<=0)err(src.from?'Nothing to give from '+src.from:'To give '+partName(o,g)+', '+src.why)
  if(g=='coin')pay(s,who,n,'beacon')
  else if(src.ship){src.ship.cargo[src.good]-=n;if(!src.ship.cargo[src.good])delete src.ship.cargo[src.good]}
  else s.isles[k].stock[src.good]-=n
  add(o.fund,g,n);o.by??={};o.by[who]??={};add(o.by[who],g,n)
- note(s,co.name+' gives '+n+' '+(goods[src.good]?.name.toLowerCase()??g)+' to the Great Beacon')
- if(Object.entries(BEACON.goal).every(([g,v])=>(o.fund[g]||0)>=v)){o.lit=true;s.won=true;note(s,'Victory for everyone · the Great Beacon is lit!');note(s,'Time to play · any company can build a Game hall now')}
+ note(s,co.name+' gives '+n+' '+(goods[src.good]?.name.toLowerCase()??g)+' to '+to)
+ if(!Object.entries(goal).every(([g,v])=>(o.fund[g]||0)>=v))return
+ o.lit=true
+ if(o.n=='beacon'){s.won=true;note(s,'Victory for everyone · the Great Beacon is lit!');note(s,'Time to play · any company can build a Game hall now');note(s,'And the sea is wide · lights on far islands can clear its fog');return}
+ shine(s,a)
+ const n_=lightsOf(s).filter(a=>s.b[a].lit).length,all=lightsNeeded(s);note(s,'The light on '+s.isles[k].name+' is lit · the fog lifts for everyone'+(n_<all?' · '+n_+' of '+all+' lights':''))
+ if(n_>=all&&!s.bright){s.bright=true;unveil(s);note(s,'Light answers light across the whole sea · no fog is left anywhere')}
  return
  }
  }

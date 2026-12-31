@@ -19,7 +19,7 @@ assert.equal(a.base.you,one);assert.equal(b.base.you,two);assert.equal(c.base.yo
 function clean(w,own){
  const s=h.s,seen=own?R.chartOf(s,own):[],text=JSON.stringify(w.base);R.fit(s)
  for(let i=0;i<s.t.length;i++)if(!seen[i])assert.ok(w.base.t[i]=='?'&&w.base.isle[i]==-1,'tile '+i+' is dark');else assert.equal(w.base.t[i],s.t[i])
- for(const [i,o] of Object.entries(w.base.b))assert.ok(R.footprint(+i,o.n,o.rot).some(j=>seen[j]),o.n+' at '+i+' is dark')
+ for(const [i,o] of Object.entries(w.base.b))assert.ok(seen[i]&&w.base.isle[i]>=0,o.n+' at '+i+' is dark, or on no island')
  for(const i of [...Object.keys(w.base.roads),...Object.keys(w.base.young)])assert.ok(seen[i])
  w.base.ships.forEach((p,k)=>{const q=s.ships[k];if(!seen[q.at]){assert.ok(p.hidden);assert.deepEqual([p.cargo,p.path,p.route.stops,p.goal],[{},[],[],null])}if(q.owner!==own){assert.ok(p.path.every(j=>seen[j]));for(const g of ['want','errand','across'])assert.equal(p[g],undefined);assert.equal(p.route.stops.length,0)}})
  s.isles.forEach((I,k)=>{if(R.lands(s)[k].some(j=>seen[j])||I.owner===own&&own)return assert.equal(w.base.isles[k].name,I.name);assert.equal(w.base.isles[k].name,'Uncharted island');assert.equal(w.base.isles[k].owner,null);assert.deepEqual(w.base.isles[k].stock,{});for(const l of w.base.log)assert.ok(l.c===own||!l.m.includes(I.name),l.m)})
@@ -86,6 +86,9 @@ const file=plain.ask({path:'files/current'}).body;for(const v of [A,B,...Object.
 {const s=h.s,p=s.ships.find(p=>p.owner===two&&!p.cart),was={...p};R.reveal(s,p.at,3,one);const dark=s.charts[one].findIndex((on,i)=>!on&&s.t[i]=='~')
  Object.assign(p,{goal:dark,want:[9,9],across:[dark],path:[dark],errand:{k:0,to:dark},st:'Bound for '+s.isles[s.isles.findIndex((_,k)=>!R.lands(s)[k].some(j=>s.charts[one][j]))].name,route:{stops:[{isle:1,load:{fish:3},unload:{}}],on:true,k:0}});h.send()
  const told=a.base.ships[s.ships.indexOf(p)];assert.ok(!told.hidden);assert.equal(told.st,'Sailing');clean(a,one);assert.equal(b.base.ships[s.ships.indexOf(p)].goal,dark,'her own company knows');Object.assign(p,was);for(const k of ['want','across','errand'])if(!(k in was))delete p[k]}
+// a hall of which a ship sees no more than one corner is no reason for the page to fall over
+{const o=make(new Store()),w=watcher(B);o.enter(w);const ann=post(o,A,{kind:'join',name:'Ann',village:true}).id,ben=post(o,B,{kind:'join',name:'Ben'}).id,s=o.s,hall=+Object.keys(s.b).find(i=>s.b[i].n=='hall'),tiles=R.footprint(hall,'hall',s.b[hall].rot)
+ s.charts[ben][tiles.at(-1)]=1;for(const j of tiles.slice(0,-1))s.charts[ben][j]=0;o.views.clear();o.enter(w);assert.ok(ann&&w.base.t[tiles.at(-1)]!='?');assert.equal(w.base.b[hall],undefined);R.derive({...w.base,seen:w.base.t.map(x=>x!='?')});R.reveal(s,hall,4,ben);o.step();assert.equal(w.base.b[hall].n,'hall','and there it is once she comes closer');R.fit(h.s)}
 // an island that is parted, or joined by a pier, is known at once to who can see it
 {const o=make(new Store()),w=watcher(A);o.enter(w);const id=post(o,A,{kind:'join',name:'x'}).id,s=o.s,seen=s.charts[id],k=s.isle.find((k,i)=>k>=0&&seen[i]),n=s.isles.length;o.step();assert.equal(w.base.isles[k].name,s.isles[k].name)
  s.isles.push({...s.isles[k],name:'Newly parted'});for(let i=0;i<s.isle.length;i++)if(s.isle[i]===k)s.isle[i]=n;s.ver++;o.step();assert.equal(w.base.isles[n].name,'Newly parted');assert.ok(w.base.isle.every((v,i)=>v===(seen[i]?s.isle[i]:-1)));R.fit(h.s)}

@@ -345,6 +345,7 @@ function hud(){
  $('stock').dataset.h=h;$('stock').innerHTML=h
  }
  if(s.won===false)$('won').dataset.dark=1;else if(s.won&&$('won').dataset.dark&&!$('won').dataset.shown){$('won').hidden=false;$('won').dataset.shown=1}
+ if(s.bright===false)$('bright').dataset.dark=1;else if(s.bright&&$('bright').dataset.dark&&!$('bright').dataset.shown){$('bright').hidden=false;$('bright').dataset.shown=1}
  if(!detailMap())minimap(map,s,v)
  info()
 }
@@ -449,7 +450,7 @@ const works={
  clear:{name:'Clear trees',short:'+2 timber each',sign:'🪓',text:'Drag a box: every tree in it is felled, for 2 timber a tile while there is room in store.'},
  plant:{name:'Plant trees',short:'2 coin each',sign:'🌱',text:'Drag a box: saplings go in on every open grass tile that no farm works. They count as forest after three minutes.'},
  unroad:{name:'Remove roads',short:'free',sign:'⛏',text:'Drag a box: every road and bridge of yours in it is removed. Buildings stay.'},
- reclaim:{name:'Reclaim',short:'half back',sign:'⤺',text:'Click a building to take it down for half its materials back. Halls, outposts and the beacon are permanent.'}
+ reclaim:{name:'Reclaim',short:'half back',sign:'⤺',text:'Click a building to take it down for half its materials back. Halls, outposts, the beacon and the lights are permanent.'}
 }
 const toolArt={}
 function toolIcon(cv,sign,n){
@@ -483,6 +484,7 @@ function stuck(tier){
  if(l?.[0]>=5)h+=' <b>'+l[0]+' '+goods[l[1]].name.toLowerCase()+' lie on '+s.isles[l[2]].name+'</b>: bring them over.'}
  return h
 }
+const shining=()=>R.lightsOf(s).filter(a=>s.b[a].lit).length+' of '+R.lightsNeeded(s)+' lit'
 // the details box: what a building does, its footprint, upkeep, cost and what it needs
 function showDetail(n){
  const el=$('bdetail');if(!el)return
@@ -500,6 +502,7 @@ function showDetail(n){
  const twin=d.make&&!d.brand&&Object.keys(d.make.out).map(g=>R.either(goods[g].as||g)).find(l=>l.length>1)
  if(twin)h+='<p class=fine>Residents and the beacon take '+twin.map(g=>gi(g)+goods[g].name.toLowerCase()).join(' or ')+' alike</p>'
  if(d.serve)h+='<p class=fine>Reaches houses within '+d.serve+' tiles</p>'
+ if(d.light)h+='<p class=fine>Any two lights stand at least '+R.LIGHTS.apart+' tiles apart. '+shining()+'. Needs no road</p>'
  if(d.deco)h+='<p class=fine>Needs no road. Homes within '+R.CHARM.reach+' tiles pay 1 % more for every different kind near them, up to '+R.CHARM.most+' %</p>'
  if(d.depot)h+='<p class=fine>Storage +'+d.depot+' each good · road hub'+(d.site=='shore'||n=='warehouse'?' · ships moor within 4 tiles on a coast':'')+'</p>'
  for(const u of d.ups||[])h+='<p class=fine>Then '+u.name+(u.depot?' (+'+u.depot+')':'')+': '+costHTML(u.cost)+(u.lvl?' from '+levels[u.lvl].name:'')+'</p>'
@@ -522,7 +525,7 @@ function nextStep(){
  const up=levels[co.level+1],step=body=>up?{name:levels[co.level].name+' → '+up.name,n:pop.atLeast(up.tier),of:up.n,what:tiers[up.tier].name.toLowerCase(),body}:{name:s.won?levels[co.level].name:levels[co.level].name+' → Great Beacon',n:R.census(s).by[2],of:BEACON.merchants,what:'merchants',body}
  if(!isles().length)return {name:'Landfall',body:'Sail your ship beside a free island, then place your <b>Hall</b> on grass touching the sea within 4 tiles of the ship. The ship\'s cargo pays for it.'}
  if(!have('market'))return step('<b>Next:</b> place a Market near your hall, then Houses within 8 tiles of it. Drag roads so every building touches one that reaches the hall.')
- const loose=Object.entries(s.b).find(([a,o])=>s.isles[s.isle[a]]?.owner===me&&!buildings[o.n].depot&&!buildings[o.n].deco&&!R.derive(s).conn.has(+a))
+ const loose=Object.entries(s.b).find(([a,o])=>s.isles[s.isle[a]]?.owner===me&&!buildings[o.n].depot&&!buildings[o.n].deco&&!R.lamp(o)&&!R.derive(s).conn.has(+a))
  if(loose)return step('<b>Next:</b> link the '+R.nameOf(loose[1])+' to your hall: pick Road, press on the '+R.nameOf(loose[1])+' and drag to the hall. Nothing works without a road.')
  if(!have('fishery','pigfarm','orchard','ranch','grainfarm','goatfarm','sheepfarm'))return step('<b>Next:</b> feed your people. Any food will do: a Fishery on the shoreline (half on the beach, half over the water), or a Pig farm beside a wood.')
  if(!have('logger'))return step('<b>Next:</b> build a Logger on a forest tile with more forest around it for timber.')
@@ -554,7 +557,11 @@ function nextStep(){
  ])
  }
  const lamp=Object.keys(s.b).find(a=>s.b[a].n=='beacon'),open=R.beaconOpen(s)
- if(s.won)return {name:'The Great Beacon is lit',body:'Play on as long as you like: more islands, more neighbors, a finer town.'+waits()}
+ if(s.bright)return {name:'The whole sea is lit',body:'Every light burns and no fog is left. Play on as long as you like: more islands, more neighbors, a finer town.'+waits()}
+ if(s.won){
+ const l=R.lightsOf(s),lit=l.filter(a=>s.b[a].lit).length,open=l.find(a=>!s.b[a].lit),o=s.b[open]
+ return {name:'Lights across the sea',n:lit,of:R.lightsNeeded(s),what:'lit',body:(o?'The light on <b>'+esc(s.isles[s.isle[open]].name)+'</b> still wants '+Object.entries(R.goalOf(o)).filter(([g,v])=>(o.fund[g]||0)<v).map(([g,v])=>gi(g)+Math.ceil(v-(o.fund[g]||0))).join(' ')+'. Company → <b>Give</b>.':'Build a <b>Lighthouse</b> on an island '+R.LIGHTS.apart+' tiles or more from the Beacon and every other light. It clears the fog around it, for everybody.')+waits()}
+ }
  return list(lamp!=null?{name:'The Great Beacon on '+s.isles[s.isle[lamp]].name}:{name:'Port town → Great Beacon',n:R.census(s).by[2],of:BEACON.merchants,what:'merchants'},[
  [!open||lamp!=null,'the <b>Great Beacon</b>, on any coast of yours: Build → Public'],
  [lamp==null,'coin, stone, tools and finery or furniture for the Beacon: Company → <b>Give</b>. Every company can help'],
@@ -856,10 +863,28 @@ function fleetPanel(){
  $('saveroute').onclick=async()=>{const ok=await order({kind:'route',ship:k,on:true,stops:draft.stops});if(ok){dirty=false;draft=null;toast(p.name+' route saved');panel()}}
  $('stoproute').onclick=async()=>{await order({kind:'route',ship:k,on:false,stops:p.route.stops});draft=null;dirty=false;panel()}
 }
+const n0=v=>Math.round(v).toLocaleString()
+// what the Great Beacon or a light has been given, with buttons for what you can give it now
+function giving(a){
+ const o=s.b[a],goal=R.goalOf(o);let h=o.n=='light'?'<p data-lamp='+a+'><b>The light on '+esc(s.isles[s.isle[a]].name)+'</b><br>Its keeper wants '+R.wishText(o)+'</p>':'<p data-lamp='+a+'>On '+esc(s.isles[s.isle[a]].name)+(o.lit?' · <b class=pos>lit!</b>':'')+'</p>'
+ if(!o.lit)for(const [g,need] of Object.entries(goal)){
+ const got=o.fund[g]||0,open=got<need
+ // offers you can make now, each labelled with its amount; the bar says where they come from
+ const src=open&&R.giveable(s,me,a,g),steps=g=='coin'?[100,500]:[5,10]
+ h+='<div class=bar><span style="width:'+Math.min(100,got/need*100)+'%"></span><label>'+gi(g)+n0(got)+'/'+n0(need)+(src.from?' · from '+esc(src.from):'')+'</label></div>'
+ if(!open)continue
+ const amounts=[...new Set([...steps.filter(v=>v<src.n),src.n])].filter(v=>v>0)
+ h+='<div class="btns gives">'+(amounts.length?amounts.map(v=>'<button class=go data-at='+a+' data-give='+g+' data-n='+v+' title="From '+esc(src.from)+'">Give '+(v==src.n&&v>steps[0]?'all ':'')+n0(v)+'</button>').join(''):'<small class=fine>'+(src.from?'None in '+esc(src.from):'To give '+R.partName(o,g)+', '+esc(src.why))+'</small>')+'</div>'
+ }
+ // everyone's gifts so far
+ const by=Object.entries(o.by||{})
+ if(by.length)h+='<p class=fine>Given so far: '+by.map(([c,G])=>'<b style="color:'+(s.co[c]?.color||'#fff')+'">'+esc(s.co[c]?.name||'?')+'</b> '+Object.entries(G).map(([g,v])=>n0(v)+' '+R.partName(o,g)).join(', ')).join(' · ')+'</p>'
+  return h
+}
 function companyPanel(){
  const co=s.co[me],f=R.finance(s,me),L=co.fin.last,pop=R.census(s,me)
  let h='<div class=cap>Books · last minute</div><table>'
- for(const [k,t] of [['tax','Taxes'],['sales','Sales'],['upkeep','Building upkeep'],['ships','Ship upkeep'],['imports','Purchases'],['build','Construction'],['beacon','Beacon gifts'],['gifts','Gifts between players']])if(L[k])h+='<tr><td>'+t+'</td><td class='+(L[k]<0?'neg':'pos')+'>'+plus(L[k])+'</td></tr>'
+ for(const [k,t] of [['tax','Taxes'],['sales','Sales'],['upkeep','Building upkeep'],['ships','Ship upkeep'],['imports','Purchases'],['build','Construction'],['beacon','Beacon and lights'],['gifts','Gifts between players']])if(L[k])h+='<tr><td>'+t+'</td><td class='+(L[k]<0?'neg':'pos')+'>'+plus(L[k])+'</td></tr>'
  h+='</table><p class=fine>Running now: taxes '+plus(f.tax)+', upkeep −'+fmt(f.upkeep)+', ships −'+fmt(f.ships)+' = <b class='+(f.net<0?'neg':'pos')+'>'+plus(f.net)+'/min</b></p>'
  h+='<div class=cap>Keep back from trade orders</div><div class="btns sub">'+[0,500,1000,2500,5000].map(n=>'<button data-keep='+n+((co.keep||0)==n?' class=on':'')+' title="'+(n?'Standing orders stop buying when you are down to '+fmt(n)+' coin':'Standing orders may spend everything')+'">'+(n?fmt(n):'None')+'</button>').join('')+'</div>'
  h+='<div class=cap>Charter</div>'
@@ -871,22 +896,14 @@ function companyPanel(){
  const all=R.census(s),beacon=Object.keys(s.b).find(a=>s.b[a].n=='beacon')
  h+='<div class=cap>The Great Beacon · shared</div>'
  if(beacon==null)h+='<p>'+(R.beaconOpen(s)?'<b class=pos>Open!</b> Any company can lay its foundation on its own coast.':'Opens when the archipelago has '+BEACON.merchants+' merchants: '+all.by[2]+' now.')+'</p>'
- else{
- const o=s.b[beacon]
- h+='<p>On '+s.isles[s.isle[beacon]].name+(o.lit?' · <b class=pos>lit!</b>':'')+'</p>'
- const n0=v=>Math.round(v).toLocaleString()
- for(const [g,need] of Object.entries(BEACON.goal)){
- const got=o.fund[g]||0,open=got<need&&!o.lit
- // offers you can make now, each labelled with its amount; the bar says where they come from
- const src=open&&R.giveable(s,me,+beacon,g),steps=g=='coin'?[100,500]:[5,10]
- h+='<div class=bar><span style="width:'+Math.min(100,got/need*100)+'%"></span><label>'+gi(g)+n0(got)+'/'+n0(need)+(src.from?' · from '+esc(src.from):'')+'</label></div>'
- if(!open)continue
- const amounts=[...new Set([...steps.filter(v=>v<src.n),src.n])].filter(v=>v>0)
- h+='<div class="btns gives">'+(amounts.length?amounts.map(v=>'<button class=go data-give='+g+' data-n='+v+' title="From '+esc(src.from)+'">Give '+(v==src.n&&v>steps[0]?'all ':'')+n0(v)+'</button>').join(''):'<small class=fine>'+(src.from?'None in '+esc(src.from):'To give '+goods[g].name.toLowerCase()+', '+esc(src.why))+'</small>')+'</div>'
- }
- // everyone's gifts so far
- const by=Object.entries(o.by||{})
- if(by.length)h+='<p class=fine>Given so far: '+by.map(([c,G])=>'<b style="color:'+(s.co[c]?.color||'#fff')+'">'+esc(s.co[c]?.name||'?')+'</b> '+Object.entries(G).map(([g,v])=>n0(v)+' '+(g=='coin'?'coin':goods[g].name.toLowerCase())).join(', ')).join(' · ')+'</p>'
+ else h+=giving(+beacon)
+ if(s.won){
+ const l=R.lightsOf(s),lit=l.filter(a=>s.b[a].lit),open=l.filter(a=>!s.b[a].lit)
+ h+='<div class=cap>Lights across the sea · shared</div><div class=bar><span style="width:'+Math.min(100,lit.length/R.lightsNeeded(s)*100)+'%"></span><label>'+shining()+'</label></div>'
+ if(s.bright)h+='<p><b class=pos>The whole sea is lit.</b> No fog is left anywhere.</p>'
+ else if(!open.length)h+='<p class=fine>Build → Public → <b>Lighthouse</b>, on an island far from the Great Beacon and from every other light. Each clears the fog '+R.LIGHTS.reach+' tiles round for everybody; the last one clears all of it.</p>'
+ for(const a of open)h+=giving(a)
+ if(lit.length)h+='<p class=fine>Lit: '+lit.map(a=>esc(s.isles[s.isle[a]]?.name||'far away')).join(', ')+'</p>'
  }
  h+='<div class=cap>Companies</div>'+Object.entries(s.co).filter(([id])=>!s.co[id].folk||R.islands(s,id).some(k=>R.lands(s)[k].length>0)).map(([id,c])=>'<div class=corow><i class=dot style="background:'+c.color+'"></i><b>'+esc(c.name)+'</b>'+(c.ai?' <small style="width:auto">'+(c.folk?'island people':'neighbor')+' · plays itself</small>':'')+'<small>'+R.census(s,id).all+' residents · '+R.islands(s,id).map(k=>s.isles[k].name).join(', ')+'</small></div>'+(c.ai||id==me?'':'<div class="btns sub">'+[100,500,1000].map(n=>'<button data-present='+id+' data-n='+n+(co.coin<n?' disabled':'')+' title="Give '+esc(c.name)+' '+fmt(n)+' coin">Give '+fmt(n)+'</button>').join('')+'</div>')).join('')
  if(s.doors)h+='<div class=cap>Passcode</div><p class=fine>This browser always comes back to this company. Two pictures let another one in, and you, should this one forget.</p><div class=slots>'+[0,1].map(k=>'<span>'+(s.pics?picture(s.pics[k]):'<small>None yet</small>')+'</span>').join('')+'<button data-passcode>'+(s.pics?'Change':'Choose')+'</button></div>'
@@ -897,7 +914,7 @@ function companyPanel(){
  menuEl.querySelectorAll('button[data-present]').forEach(b=>b.onclick=()=>order({kind:'present',to:b.dataset.present,n:+b.dataset.n}))
  menuEl.querySelectorAll('button[data-passcode]').forEach(b=>b.onclick=choosePasscode)
  menuEl.querySelectorAll('button[data-style]').forEach(b=>b.onclick=()=>order({kind:'style',style:b.dataset.style}))
- menuEl.querySelectorAll('button[data-give]').forEach(b=>b.onclick=async()=>{if(await order({kind:'give',i:+beacon,good:b.dataset.give,n:+b.dataset.n}))toast('Gave '+b.dataset.n+' '+(b.dataset.give=='coin'?'coin':goods[b.dataset.give].name.toLowerCase())+' to the Great Beacon')})
+ menuEl.querySelectorAll('button[data-give]').forEach(b=>b.onclick=async()=>{const i=+b.dataset.at,o=s.b[i],to=R.lampName(s,i);if(await order({kind:'give',i,good:b.dataset.give,n:+b.dataset.n}))toast('Gave '+b.dataset.n+' '+R.partName(o,b.dataset.give)+' to '+to)})
 }
 
 // --- placement preview --------------------------------------------------------
@@ -940,6 +957,7 @@ function ghost(){
   const D=R.derive(s),hall=Object.keys(s.b).find(b=>buildings[s.b[b].n].zone&&s.isle[b]===s.isle[a]);if(hall!=null){const o=s.b[hall],[u,q]=size(o.n,o.rot),[p,r_]=xy(+hall);g.zone=buildings[o.n].zone;g.center=[p+(u-1)/2,r_+(q-1)/2]}
   if(g.ok){const l=new Set(R.near(a,R.CHARM.reach).map(j=>D.occ[j]).filter(b=>b>=0&&s.b[b].n=='house'&&s.isle[b]===s.isle[a])),m=[...l].filter(b=>!D.charm.get(b)?.has(n)&&(D.charm.get(b)?.size||0)<R.CHARM.most).length;g.note=!l.size?'No home near':m?'Pleases '+m+(m>1?' homes':' home')+' · +1 % tax':'The homes here have enough of that'}
  }
+ if(d.light){g.zone=R.LIGHTS.reach;g.center=[x,y];if(g.ok)g.note='Its keeper would want: '+R.wishGoods(R.wishesFor(s,me,s.isle[a]))}
  if(d.serve){g.radius=d.serve;g.center=[x+(w-1)/2,y+(h-1)/2]}
  if(d.fields&&g.tiles.length){
  // exactly the tiles the farm will claim, and the ground it can choose from
@@ -1079,7 +1097,7 @@ function click(e){
  if(!tool&&(hit>=0||v.hitTrader(e.offsetX,e.offsetY))){aboard(hit,e);return}
  if(tool?.name=='sail'){if(i>=0)sailTo(i);else beyond(...spot(e.offsetX,e.offsetY));return}
  if(tool?.name=='reclaim'){if(i>=0)order({kind:'remove',i});return}
- if(tool){const g=ghost();if(g?.ok){placed=v.over;order({kind:'build',name:tool.name,i:g.anchor,rot:g.rot});if(buildings[tool.name].ship||buildings[tool.name].beacon)tool=null;panel()}else if(g?.far){if(!offerKit(g,sailer(),e))fetchShip(g)}else if(g&&!(g.kit>=0&&offerKit(g,g.kit,e)))toast(g.err);return}
+ if(tool){const g=ghost();if(g?.ok){placed=v.over;order({kind:'build',name:tool.name,i:g.anchor,rot:g.rot});if(buildings[tool.name].ship||buildings[tool.name].beacon||buildings[tool.name].light)tool=null;panel()}else if(g?.far){if(!offerKit(g,sailer(),e))fetchShip(g)}else if(g&&!(g.kit>=0&&offerKit(g,g.kit,e)))toast(g.err);return}
  const a=i>=0?thing(i):null
  // a hall or outpost opens its island: people, stock, trends and trade orders
  if(a!=null&&buildings[s.b[a].n].ship){popup.hidden=true;isleSel=s.isle[a];tab='island';draft=null;dirty=false;panel();info();return}
@@ -1191,8 +1209,9 @@ function describe(a){
  }
  else if(d.one)h+='<p class=fine>'+(D.clerks[k][o.n]!==a?'No road leads here yet':d.after?'Go for a walk with friends and press G there to play':d.books?'Right-click any workplace or house on '+s.isles[k].name+' for its numbers':'Every house on '+s.isles[k].name+' pays '+Math.round(d.dues*100)+' % more')+(d.upkeep?' · upkeep '+d.upkeep+'/min':'')+'</p>'
  else if(d.depot)h+='<p class=fine>Storage +'+R.depotOf(o)+' · road hub'+(D.dock[k].size?' · ships moor within 4 tiles':'')+'</p>'
+ if(d.light)h+=o.lit?'<p><b class=pos>Lit!</b> No fog within '+R.LIGHTS.reach+' tiles · '+shining()+'</p>':'<p>The keeper wants '+R.wishText(o)+'</p><p>'+Object.entries(R.goalOf(o)).map(([g,v])=>gi(g)+Math.floor(o.fund[g]||0)+'/'+v).join(' ')+'</p>'
  if(d.deco)h+='<p class=fine>'+d.desc+'. Homes within '+R.CHARM.reach+' tiles pay 1 % more for every different kind of ornament near them, up to '+R.CHARM.most+' %</p>'
- if(!D.conn.has(a)&&!d.depot&&!d.beacon&&!d.deco)h+='<p class=warn>Not linked by road to a hall, outpost or warehouse</p>'
+ if(!D.conn.has(a)&&!d.depot&&!R.lamp(o)&&!d.deco)h+='<p class=warn>Not linked by road to a hall, outpost or warehouse</p>'
  return h
 }
 // the buildings the workshop has a model for, and what is on the shelf for one
@@ -1207,7 +1226,7 @@ function actionsFor(a){
  if(ours&&d.make)list.push([o.off?'Resume':'Pause (¼ upkeep)',()=>order({kind:'pause',i:a})])
  if(ours&&o.n=='shipyard')list.push(['Launch ship · '+costHTML(SHIP.cost)+'<small>woollens do as well as cloth</small>',()=>order({kind:'launch',i:a})])
  if(ours&&o.n=='cartwright')list.push(['Build a cart · '+costHTML(R.CART.cost)+'<small>'+R.HULLS.cart.slots+' goods, '+R.HULLS.cart.cap+' of each, by road</small>',async()=>{if(await order({kind:'launch',i:a})){shipSel=s.ships.length;tab='fleet';panel()}}])
- if(o.n=='beacon'&&!o.lit){list.push(['Contribute…',()=>{tab='company';panel()}]);const w=myShip();if(s.ships[w]?.cart)list.push(['Drive the cart '+s.ships[w].name+' here',()=>order({kind:'sail',ship:w,i:a})])}
+ if(R.lamp(o)&&!o.lit){list.push(['Contribute…',()=>{tab='company';panel();requestAnimationFrame(()=>menuEl.querySelector('[data-lamp="'+a+'"]')?.scrollIntoView({block:'start'}))}]);const w=myShip();if(s.ships[w]?.cart)list.push(['Drive the cart '+s.ships[w].name+' here',()=>order({kind:'sail',ship:w,i:a})])}
  if(d.zone)list.push([ring===a?'Hide the arena':'Show the arena',()=>{ring=ring===a?-1:a}])
  if(d.serve)list.push([ring===a?'Hide circle of influence':'Circle of influence',()=>{ring=ring===a?-1:a}])
  if(o.n=='house'){
@@ -1217,7 +1236,7 @@ function actionsFor(a){
  // anyone may dress a building, except the island people's
  if(fitting(o.n)&&!s.co[s.isles[s.isle[a]]?.owner]?.folk){const h=shelf.all.get(o.look);list.push(['Open in the workshop <small>'+(h?'“'+esc(h.name)+'”':'change how it looks')+'</small>',()=>workshop((h?h.id:'')+'@'+s.id+':'+a+'~'+likeOf(s,a))],['Choose a saved design <small>'+savedFor(o.n).length+'</small>',()=>looksDialog(a)])}
  list.push(['Walk around here',()=>walk(a)])
- if(ours&&!d.ship&&!d.beacon)list.push(['Reclaim · half materials back',()=>order({kind:'remove',i:a}),{danger:'reclaim '+R.nameOf(o).toLowerCase()}])
+ if(ours&&!d.ship&&!R.lasting(o))list.push(['Reclaim · half materials back',()=>order({kind:'remove',i:a}),{danger:'reclaim '+R.nameOf(o).toLowerCase()}])
  return list
 }
 // the callings a home may take up: those with work in reach first, and how many already work there
@@ -1322,7 +1341,7 @@ const guide={
  'First steps':()=>s?.co[me]?.guide?'<p>A checklist for a new company: a dozen things to try, up to the first townsfolk. It lies on the map and ticks itself.</p><p><button id=fback class=go>Show the first steps</button></p>':'<p>A new company can begin with a small village and a checklist of first steps: choose “a small village and a guide” when founding it (Switch, at the top right). It is paid for from the coin and goods everybody starts with.</p>',
  'Moving around':[['Drag','pans the map'],['Wheel, + and −','zoom'],['Arrows or W A S D','move the map'],['H','back to your main island; a click on your company’s name does the same'],['Fleet','pick a ship there to go and see it'],['Q and E','turn the camera'],['R','turns the building in hand'],['Click','opens what is there: a building, a ship, a hall’s island'],['Right-click','lists everything you can do there'],['Esc','puts the tool down'],['1 to 4','switch the side panel’s tabs'],['I','opens this window']],
  'Building':['Every building must touch a road that reaches a hall, outpost or warehouse, or stand right beside one. Badges over a building say what it lacks.','Road: press where it starts, drag to where it should go, let go to build. The blinking line shows the way round and the price. Right-click while dragging gives it up.','The preview slides to the nearest spot that fits. A fishery stands half on the beach, half over the water.','<b>Hauling</b>: every workplace has one cart. It takes one batch at a time to the nearest hall, outpost or warehouse, and nothing more is made than it can carry off. Watch the carts: one that rests at home keeps up, one that never stops has too long a road. Pave the road, build a warehouse closer, or build right beside a store, where no cart is needed.','<b>Bookkeeper</b>: without one you only read that a workplace does more or less than average. With one on the island, a right-click lists in percent what helps and what holds back.','Farms want open grass of the right kind; the preview says how much of it a spot has.','Lived-in homes within four tiles of a workshop lift its output, up to 20 %.','Trades: right-click one of your houses and pick its trade. Up to three homes of the right trade work at each workplace within four tiles, and each adds 5 % more on top, as long as somebody lives there and they lack nothing. A home works at one place.','Remove roads, Clear trees and Plant trees work on one tile with a click or on an area with a drag.'],
- 'Upgrade or reclaim':['<b>Upgrade</b> improves what stands, and nobody moves out: a wooden house becomes a stone house, a warehouse goes to level II and III. Find it under Build → Tools, or by right-clicking the building.','<b>Reclaim</b> takes a building down and gives half its materials back. It is red, and in the right-click menu it asks twice.','Halls, outposts and the beacon are permanent.'],
+ 'Upgrade or reclaim':['<b>Upgrade</b> improves what stands, and nobody moves out: a wooden house becomes a stone house, a warehouse goes to level II and III. Find it under Build → Tools, or by right-clicking the building.','<b>Reclaim</b> takes a building down and gives half its materials back. It is red, and in the right-click menu it asks twice.','Halls, outposts, the beacon and the lights are permanent.'],
  'People':['A house costs 2 timber, and a logger only coin, so wood is the way to start anywhere. Houses fill when there is food and a market within 8 tiles.','Settlers become townsfolk, and townsfolk merchants, when their needs are met. Merchants live only in stone houses.','Any food feeds them: fish, meat, apples, bread or cheese. Each further kind lifts taxes by 5 %.','Some goods are as good as each other: cloth or woollens, sugar or honey, finery or furniture or pearls.','Merchants enjoy spirits: any on the island lifts their taxes by 10 %, and each further island’s brand by 5 % more, up to 20 %. A Distillery makes them from glass and anything sweet, and names them after its island, so another island’s bottles are worth fetching.','Taverns, chapels and markets: right-click → Circle of influence shows which houses they reach.'],
  'Stock and orders':['<b class=sells>Sell over</b>: others may buy what you have above this number. <b class=buys>Buy to</b>: others may sell to you until you have this many. Blank means no deal.','<b>Price</b> is what others pay you for one. Click it to change it: <span class="price cheap">cheap</span> (80 %) draws the neighbor to buy more, <span class="price">normal</span>, or <span class="price dear">expensive</span> (150 %), when the neighbor buys only what it must and the trader nothing.','The trader fills your orders too, but charges double. Living on bought goods costs more than the taxes they bring.','Suggest fills the table for you. Nothing changes until you press Save.','/min is what the island makes minus what it uses right now; the small ⌀ below it is the average over the last five minutes.','<b>Trends</b>: Store ± is how the store really changed, ships and trade included. A good that makes +3 while its store stays flat is being shipped or sold. Click a row for a chart.'],
  'Prices':()=>'<p>Coin for one. Set your own on the island page: click the price. The trader is for emergencies, but kind to whoever is far behind: once somebody has merchants, a company that takes in less than half the taxes of the leading one is paid better, and gets a small present on each voyage.</p><table class=pricelist><tr><th></th><th class="price cheap">Cheap</th><th>Normal</th><th class="price dear">Expensive</th><th>Trader pays</th><th>Trader charges</th></tr>'+R.wares(s).map(g=>'<tr><td>'+gi(g)+tag(g)+'</td>'+['cheap','fair','dear'].map(t=>'<td class="price '+t+'">'+R.priceTag(g,t)+'</td>').join('')+'<td>'+traderPays(g)+'</td><td>'+(goods[g].brand?'–':R.traderAsks(g))+'</td></tr>').join('')+'</table>',
@@ -1332,6 +1351,7 @@ const guide={
  'Worlds':['The sea goes on where your ships go: when one reaches the end of it, more sea and new islands lie beyond. How far, <b>World</b> says under <b>The sea may grow to</b>. It can be raised at any time, and nothing that stands is changed.','<b>World</b> in the header saves, loads and starts worlds. A new world grows from its <b>seed</b>, a number or any words: how many islands, their kinds, sizes, crops and names. The same seed and the same choice of the four-corner island always give the same chart, on every computer, so a good one can be passed on. The seed of a world stands beside its name there.','Whatever the seed, every good can be raised on at least two islands, though perhaps not near you. Most islands are of a middling size; very large ones are rare, and have room for several companies.'],
  'Neighbors':['The top bar counts people (● online) and companies the game plays (◆ AI).','A neighbor sells what it makes and buys what you make. It stays one charter behind the leading company and smaller, but it may settle a second island when plenty are free. It never gives to the beacon.','A new world can have up to three of them, or let them grow at their own pace: Worlds → New world.','On another company’s island, <b class=buys>blue</b> is what they sell and you can buy, <b class=sells>green</b> is what they buy and you can sell.','The island people were here first. Every trade earns goodwill and a gift counts four times. Friends let you settle beside them; kin send you pearls.','The Tern & Gull trader sails between the islands and the mainland, and loads there what standing orders ask for. It is the emergency way out: double price for what it brings, 80 % for what it takes.','On the island page you can let other companies settle beside you.'],
  'Money':['Taxes come in from every resident. A <b>Tax keeper</b> lifts them by 5 % on its island.','Buildings and ships cost upkeep; a paused building costs a quarter of it.','To help another player, <b>give them coin</b>: Company, under Companies.','People who rise pay more and want more. <b>Pause upgrades</b>, in the top bar beside the island’s name, keeps everybody on that island the kind they are; click a house to let just that one rise.','Orders to buy are the dear way: the trader fills them up again on every call, at double price. An order in orange is not needed: nobody there uses the good, more is made than used, or your own ship carries it away. Company → Keep back from trade orders sets coin they may not touch.','With less than nothing in the treasury, everything works at half pace.'],
+ 'Lights across the sea':['Once the Great Beacon is lit, any company can build a <b>Lighthouse</b> on an island of its own: at least '+R.LIGHTS.apart+' tiles from the Beacon and from every other light.','A lit one clears the fog '+R.LIGHTS.reach+' tiles round, for every company. How many it takes depends on how far the sea may grow; the last one clears all of it.','Every light wants glass and coin, and a wish of its keeper’s that no light before it had: rum, honey, furniture, pearls … Pointing at a spot tells you the wish before you build. Later lights have two or three.','Anyone can give, as to the Beacon: from the store if the island is yours, or from a ship moored there. Company → Give.'],
  'The Great Beacon':['It opens when the archipelago has '+BEACON.merchants+' merchants. One company lays it on its coast and every company can give to it: Company → Give.','When it is lit, everyone wins together, and play goes on.'+(offers('games')?' Every company can then build a <b>Game hall</b>.':'')],
  ...(offers('games')?{'Games':['A <b>Game hall</b> opens once the Great Beacon is lit. It does nothing for your books: it is there for the walk.','Its <b>arena</b> reaches 9 tiles round. Right-click the hall → Show the arena; placing an ornament shows it too. When you start a game you choose the arena, or all over town.','<b>Ornaments</b> (Build → Ornaments) make an arena worth it: hedges to hide behind, walls and crates to climb on. They need no road. Homes within '+R.CHARM.reach+' tiles pay 1 % more for every different kind near them, up to '+R.CHARM.most+' %.','Go for a walk (right-click a spot, or Walk in the Info window), press G and choose: tag, hide-and-seek, hide the pig, or a race or a pig hunt you can also play alone.','Everybody else out walking is asked to join. Easy stays close to the hall and gives the hidden away with a light now and then; Impossible lets you roam anywhere.','<b>Flying targets</b> is a race with firework launchers. Aim a little ahead of a target, at its middle for two points, and mind what stands behind it: a house costs a point.','When the <b>sea serpent</b> is called, <b>firework towers</b> near the shore fire at it by themselves, and <b>palisades</b> between the sea and your houses catch its water.']}:{'Ornaments':['Hedges, flower beds, a fountain, a statue and more, under Build → Ornaments. They need no road.','Homes within '+R.CHARM.reach+' tiles pay 1 % more for every different kind near them, up to '+R.CHARM.most+' %.','Hedges and walls set side by side join into rows and corners.']}),
  'Looks':artful?['Settings has the look of the board in this browser: Modelled builds every house in 3D, Simple is pixel art.',...(offers('above')?['<b>From above</b>, at the top, shows the islands on a chart: Flat in simple shapes, or Facts in letters and signs (Settings says which). You can do the same things on every one of them.']:[]),'Building style, on the Company page, changes how your buildings look to everyone, and nothing else.','The workshop is where people design buildings: right-click any building to open it there as it stands, or to choose a design somebody saved. <b>Workshop</b>, at the top, opens it as you left it.','<b>Walk</b>, at the top, sets you down in your town, to wander the streets on foot; right-click any spot on land to begin there.'+(offers('wardrobe')?' <b>Wardrobe</b> dresses the person you walk as.':'')+' <b>Game</b> brings you back, and the game has gone on meanwhile.','A building keeps its look for good: through upgrades, and whatever is built around it. Only a person changes it. New houses get a saved cottage now and then, if its maker allows, and a home that takes up a trade gets one made for that trade.']:['Settings has two ways to show the board: Flat in simple shapes, or Facts in letters and signs.','Building style, on the Company page, changes the shape of your roofs on the Flat board, and nothing else.'],
@@ -1391,7 +1411,7 @@ function inset(t){
 }
 $('plus').onclick=()=>zoom(1.2);$('minus').onclick=()=>zoom(1/1.2)
 $('rotate').onclick=rotateBuilding;$('turnl').onclick=()=>turn(-1);$('turnr').onclick=()=>turn(1)
-$('won').onclick=()=>$('won').hidden=true
+for(const k of ['won','bright'])$(k).onclick=()=>$(k).hidden=true
 // a click there looks at that place, or with Sail in hand sends the ship to it
 map.onclick=e=>{
  const i=detailMap()?iv.pick?.(e.offsetX,e.offsetY)??-1:Math.floor(e.offsetX/map.clientWidth*W)+Math.floor(e.offsetY/map.clientHeight*H)*W

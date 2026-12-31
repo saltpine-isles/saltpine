@@ -105,6 +105,10 @@ export function building(c,o,X,Y,w,h,q,col,wet=()=>false,st=null){
   else{gable(c,'#7a9a52',X+q*.14,Y+q*.14,q*.56,q*.5);if(!small)for(let k=0;k<3;k++)box(c,k%2?'#8a5a34':'#b07a45',X+q*.22,Y+q*(.7+k*.07),q*.6,q*.06)}
   return rim(c,own,X,Y,PW,PH,q)
  }
+ if(n=='light'){
+  gem(c,'#cfc6b2',X+q/2,Y+q/2,q*.42,8,.39);gem(c,'#d9534a',X+q/2,Y+q/2,q*.31,8,.39);gem(c,o.lit?'#ffb63c':'#8d8676',X+q/2,Y+q/2,q*.19,6);if(o.lit)gem(c,'#fff2b0',X+q/2,Y+q/2,q*.1,5)
+  return rim(c,own,X,Y,PW,PH,q)
+ }
  if(n=='beacon'){
   gem(c,'#cfc6b2',X+PW/2,Y+PH/2,q*.92,8,.39);gem(c,'#efe6d0',X+PW/2,Y+PH/2,q*.62,8,.39);gem(c,o.lit?'#ffb63c':'#8d8676',X+PW/2,Y+PH/2,q*.34,6);if(o.lit)gem(c,'#fff2b0',X+PW/2,Y+PH/2,q*.16,5)
   return rim(c,own,X,Y,PW,PH,q)

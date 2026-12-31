@@ -34,3 +34,4 @@ jobs:
       - run: node test/base.mjs
       - run: node test/sea.mjs
       - run: node test/fog.mjs
+      - run: node test/lights.mjs

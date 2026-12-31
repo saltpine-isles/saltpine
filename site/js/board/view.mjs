@@ -1,7 +1,7 @@
 // The board: camera, picking, ships' ways, marks, labels and the corner map, with the two charts from straight above,
 // Facts and Flat (flat.mjs). It needs no picture and no model. The island seen from the side is a part of its own,
 // island.mjs, which enters itself in `side` when it is loaded; without it there are the two charts.
-import {W,H,N,xy,near,footprint,side as beside,gradeAt,driven,treeAt,buildings,size,derive,goods,BEACON,tiers,trades} from '../world/rules.mjs'
+import {W,H,N,xy,near,footprint,side as beside,gradeAt,driven,treeAt,buildings,size,derive,goods,raised,lamp,tiers,trades} from '../world/rules.mjs'
 import {joined,peopleOf,doorways,landing,landings} from '../world/town.mjs'
 import * as Flat from './flat.mjs'
 import {Life} from './life.mjs'
@@ -26,10 +26,9 @@ export function icon(canvas,n,rot=0,style=null){
  if(n=='road'){c.fillStyle='#e4cb93';c.fillRect(cw*.1,ch*.4,cw*.8,ch*.2);return}
  const [w,h]=size(n,rot),q=Math.min((cw-8)/w,(ch-8)/h,46);Flat.building(c,{n,rot,tier:0,pop:1,lv:n=='stonehouse'?2:1,arms:buildings[n].joins?5:0},(cw-w*q)/2,(ch-h*q)/2,w,h,q,'#e0703a',()=>false,style)
 }
-// how far the Great Beacon has risen, 0 to 1
-export const raised=o=>Object.entries(BEACON.goal).reduce((a,[g,v])=>a+Math.min(1,(o.fund?.[g]||0)/v),0)/4
+export {raised} // how far the Great Beacon has risen, or a light, 0 to 1
 // --- the boards --------------------------------------------------------------------
-const abbr={hall:'Ha',outpost:'Op',warehouse:'Wh',road:'#',market:'Mk',chapel:'Ch',tavern:'Tv',logger:'Lg',fishery:'Fi',pigfarm:'Pg',quarry:'Qu',mine:'Mi',grainfarm:'Gr',cottonfarm:'Co',canefarm:'Ca',orchard:'Or',glassworks:'Gl',cartwright:'Ct',bookkeeper:'Bo',taxkeeper:'Tx',gamehall:'Gh',distillery:'Di',mill:'Wm',bakery:'Bk',weaver:'Wv',refinery:'Su',smelter:'Sm',toolsmith:'Ts',artisan:'Fn',sheepfarm:'Sh',ranch:'Cw',knitter:'Kn',goatfarm:'Go',dairy:'Dy',apiary:'Ap',cabinet:'Cm',shipyard:'Sy',pearler:'Pd',beacon:'GB',flowers:'Fl',bench:'Be',hedge:'He',crates:'Cr',wall:'Wa',bunting:'Bu',fountain:'Fo',statue:'St',palisade:'Pa',tower:'Ft'}
+const abbr={hall:'Ha',outpost:'Op',warehouse:'Wh',road:'#',market:'Mk',chapel:'Ch',tavern:'Tv',logger:'Lg',fishery:'Fi',pigfarm:'Pg',quarry:'Qu',mine:'Mi',grainfarm:'Gr',cottonfarm:'Co',canefarm:'Ca',orchard:'Or',glassworks:'Gl',cartwright:'Ct',bookkeeper:'Bo',taxkeeper:'Tx',gamehall:'Gh',distillery:'Di',mill:'Wm',bakery:'Bk',weaver:'Wv',refinery:'Su',smelter:'Sm',toolsmith:'Ts',artisan:'Fn',sheepfarm:'Sh',ranch:'Cw',knitter:'Kn',goatfarm:'Go',dairy:'Dy',apiary:'Ap',cabinet:'Cm',shipyard:'Sy',pearler:'Pd',beacon:'GB',light:'Li',flowers:'Fl',bench:'Be',hedge:'He',crates:'Cr',wall:'Wa',bunting:'Bu',fountain:'Fo',statue:'St',palisade:'Pa',tower:'Ft'}
 export const legend=Object.entries(abbr).filter(([n])=>n!='road').map(([n,a])=>a+' '+buildings[n].name).join('\n')
 let memo={s:null},prep_=null
 // What hangs on the land alone is kept with it: a page's states share their maps until the land changes (sync.mjs, Maps).
@@ -107,7 +106,7 @@ export function looks_(s,P){
  P.soil=list();P.soil.set(look) // what the ground itself shows, whatever the buildings on it wear
  for(const i in s.young||{})look[i]+=999
  side.dress?.(s)
- for(const [a,l] of built){const b=s.b[a],k=num((side.wears?.(s,a)||b.n)+b.rot+(b.tier||0)+(b.lv||1)+(b.lit?'l':b.n=='beacon'?Math.floor(raised(b)*3):'')+(b.pop>0?'p':''));for(const j of l)look[j]+=k}
+ for(const [a,l] of built){const b=s.b[a],k=num((side.wears?.(s,a)||b.n)+b.rot+(b.tier||0)+(b.lv||1)+(b.lit?'l':lamp(b)?Math.floor(raised(b)*3):'')+(b.pop>0?'p':''));for(const j of l)look[j]+=k}
  for(const [i,L] of landings(s))look[i]+=num(L.id+L.side+L.v)
  side.rocks?.(s,look)
  P.lookN=side.rev?.()||0;return P.look=look
@@ -319,7 +318,7 @@ function paint(canvas,s,v,t,o){
  if(o.inset||z<(flat?.4:.42))return
  const D=derive(s),said=new Map(),show=[]
  for(const [k,b] of Object.entries(s.b)){
- const a=+k,d=buildings[b.n];if(s.isles[s.isle[a]]?.owner!==o.me||d.depot||d.beacon)continue
+ const a=+k,d=buildings[b.n];if(s.isles[s.isle[a]]?.owner!==o.me||d.depot||lamp(b))continue
  const st=b.st||'',m=d.deco?null:!D.conn.has(a)?'No road':b.off?'Paused':/^Needs /.test(st)?st:/^No /.test(st)?st:d.house&&/(Wants|wants) .*food/.test(st)?'Hungry':d.house&&/(Wants|wants) .*market/.test(st)?'No market':d.house&&b.tier&&/^Wants /.test(st)?st.split(',')[0]:''
  if(!m)continue
  const [ww,hh]=size(b.n,b.rot),[ax,ay]=xy(a),[x,y0]=pos(ax+(ww-1)/2,ay+(hh-1)/2),y=flat?y0-u*z*hh/2-2:y0-(ww+hh)*u*z*.45-8

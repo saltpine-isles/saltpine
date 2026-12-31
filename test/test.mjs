@@ -784,7 +784,7 @@ for(const f of ['js/board/ui.mjs','js/board/view.mjs','js/board/flat.mjs','js/bo
 // --- the Flat board has a shape for every building and every kind of tile, at any size --------
 {
  // these are drawn by lines of their own in flat.mjs, the others from its LOOK
- const own='house stonehouse logger fishery pearler quarry mine mill shipyard apiary beacon'.split(' ')
+ const own='house stonehouse logger fishery pearler quarry mine mill shipyard apiary beacon light'.split(' ')
  let calls=0;const c=new Proxy({},{get:(o,k)=>o[k]??((...a)=>{calls++;for(const n of a)assert.ok(typeof n!='number'||Number.isFinite(n),String(k)+' '+a)}),set:(o,k,x)=>{assert.ok(x!=null&&!String(x).includes('NaN'),String(k)+' '+x);o[k]=x;return true}})
  for(const n of Object.keys(buildings))if(n!='road'){
   assert.ok(Flat.LOOK[n]||Flat.DECO[n]||own.includes(n),'no flat shape of '+n)

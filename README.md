@@ -48,6 +48,7 @@ Worlds live in the browser's own storage and are sent nowhere. **World → File*
 ```sh
 node test/base.mjs                                               # the engine alone, publishing, joining
 node test/sea.mjs                                                # a sea that grows: orders, messages, saves, files
+node test/lights.mjs                                             # the lights after the Great Beacon: a whole chain, in the fog and without it
 node test/fog.mjs                                                # every company sees only what it charted, and is run only by its own
 for n in 1 2 3 4; do PART=$n/4 node test/harm.mjs & done; wait   # world files that mean harm
 for p in rules looks realm fields hills ai; do ONLY=$p node test/test.mjs -q & done; wait

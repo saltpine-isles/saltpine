@@ -10,7 +10,7 @@
 // alone, nobody is asked and everyone sees the same.
 // role: 'admin' for who gave the admin password, 'player' for who did not. Only an admin may look after worlds. Without a role,
 // where no password is asked, everybody may.
-import {buildings,act,newLook,derive,census,islands,chartOf,changesOf,newlyCharted,goods,advance,migrate,fresh,usable,footprint,fit,lands,at,seaOf,spanOf,N,VERSION,LARGEST,COMPANIES} from '../world/rules.mjs'
+import {buildings,act,newLook,derive,census,islands,chartOf,changesOf,newlyCharted,goods,advance,migrate,fresh,usable,fit,lands,at,seaOf,spanOf,N,VERSION,LARGEST,COMPANIES} from '../world/rules.mjs'
 import {sow,SEAS,CELL} from '../world/mapgen.mjs'
 import {Store} from './store.mjs'
 import {diff,runs,runsOf,unruns,pack as rolled,unpack as unrolled,charted,uncharted} from '../world/sync.mjs'
@@ -57,14 +57,14 @@ export function shapely(w){
  const is=(ok,v)=>{if(!ok(v))throw Error(NOT)},num=v=>typeof v=='number',whole=v=>Number.isInteger(v)&&v>=0,upto=n=>v=>whole(v)&&v<n,or=ok=>v=>v==null||ok(v),bool=v=>typeof v=='boolean'||v===1||v===0,text=v=>typeof v=='string',map=v=>!!v&&typeof v=='object'&&!Array.isArray(v),list=ok=>v=>Array.isArray(v)&&v.every(ok)
  const amounts=v=>map(v)&&Object.values(v).every(num),size=w.t?.length,tile=v=>upto(size)(v)&&w.t[v]!='?',books=ok=>v=>map(v)&&Object.values(v).every(x=>x==null||ok(x)||map(x)&&Object.values(x).every(ok)),who=v=>text(v)&&Object.hasOwn(w.co,v),tiles=(v,ok)=>map(v)&&Object.entries(v).every(([k,x])=>tile(+k)&&ok(x))
  const all=(o,m)=>{is(map,o);for(const [k,ok] of Object.entries(m))if(!ok(o[k]))throw Error(NOT,{cause:k})}
- all(w,{v:num,tick:whole,ver:or(num),seed:or(num),sown:or(v=>map(v)&&text(v.word)&&/^[\p{L}\p{N}\p{Cs} -]{1,24}$/u.test(v.word)&&bool(v.four)&&num(v.gen)),home:or(tile),sea:or(map),won:or(bool),co:map,b:map,roads:v=>tiles(v,x=>x===true||whole(x)),young:or(v=>tiles(v,num)),isle:list(v=>Number.isInteger(v)&&v>=-1&&v<w.isles.length),t:list(v=>text(v)&&v.length==1),seen:list(v=>typeof v=='boolean'||v==null),isles:Array.isArray,ships:Array.isArray,merchant:map,log:or(Array.isArray),pins:or(list(text)),brands:or(map),rivals:or(upto(4)),name:or(text)})
+ all(w,{v:num,tick:whole,ver:or(num),seed:or(num),sown:or(v=>map(v)&&text(v.word)&&/^[\p{L}\p{N}\p{Cs} -]{1,24}$/u.test(v.word)&&bool(v.four)&&num(v.gen)),home:or(tile),sea:or(map),won:or(bool),bright:or(bool),co:map,b:map,roads:v=>tiles(v,x=>x===true||whole(x)),young:or(v=>tiles(v,num)),isle:list(v=>Number.isInteger(v)&&v>=-1&&v<w.isles.length),t:list(v=>text(v)&&v.length==1),seen:list(v=>typeof v=='boolean'||v==null),isles:Array.isArray,ships:Array.isArray,merchant:map,log:or(Array.isArray),pins:or(list(text)),brands:or(map),rivals:or(upto(4)),name:or(text)})
  if(w.isle.length!=size||w.seen.length!=size||Object.keys(w.co).length>COMPANIES+9)throw Error(NOT)
  // where the sea has not been opened yet there is nothing, and nowhere else
  const S=seaOf(w),m=S.m*CELL,there=new Set(S.open.map(([x,y])=>x+S.x+(y+S.y)*S.m));if(there.size!=S.open.length)throw Error(NOT)
  for(let i=0;i<size;i++){const no=w.t[i]=='?';if(no===there.has(Math.floor(i%m/CELL)+Math.floor(i/m/CELL)*S.m)||no&&(w.isle[i]!=-1||w.seen[i]))throw Error(NOT)}
  for(const c of Object.values(w.co))all(c,{name:text,color:text,coin:num,level:upto(9),style:or(text),fin:or(books(num)),keep:or(num),help:or(num),guide:or(g=>map(g)&&upto(w.isles.length)(g.k)&&or(tile)(g.loose)&&Array.isArray(g.market)&&g.market.length==2&&tile(g.market[0])&&upto(4)(g.market[1])&&tile(g.at)&&whole(g.houses)&&whole(g.food)&&num(g.till))})
  for(const I of w.isles)all(I,{name:text,owner:or(who),stock:amounts,crops:or(list(text)),kind:or(text),of:or(upto(w.isles.length)),sell:or(amounts),buy:or(amounts),tag:or(map),mood:or(map),hist:or(books(list(num))),warn:or(amounts),held:or(bool),far:or(whole)})
- for(const [i,o] of Object.entries(w.b)){is(tile,+i);all(o,{n:v=>Object.hasOwn(buildings,v),rot:or(upto(4)),since:or(num),pop:or(num),bad:or(num),tier:or(upto(3)),lv:or(upto(9)),v:or(whole),p:or(num),st:or(text),trade:or(text),look:or(text),off:or(bool),set:or(bool),who:or(num),fund:or(amounts),rise:or(bool),fell:or(f=>map(f)&&upto(3)(f.from)&&num(f.t)&&Array.isArray(f.why)&&f.why.every(text))})}
+ for(const [i,o] of Object.entries(w.b)){is(tile,+i);all(o,{n:v=>Object.hasOwn(buildings,v),rot:or(upto(4)),since:or(num),pop:or(num),bad:or(num),tier:or(upto(3)),lv:or(upto(9)),v:or(whole),p:or(num),st:or(text),trade:or(text),look:or(text),off:or(bool),set:or(bool),who:or(num),fund:or(amounts),wish:or(list(text)),lit:or(bool),by:or(books(num)),rise:or(bool),fell:or(f=>map(f)&&upto(3)(f.from)&&num(f.t)&&Array.isArray(f.why)&&f.why.every(text))})}
  for(const p of w.ships)all(p,{name:text,owner:v=>p.sold?v==null:who(v),sold:or(bool),hidden:or(bool),errand:or(e=>map(e)&&upto(w.isles.length)(e.k)&&tile(e.to)),at:tile,path:list(tile),cargo:amounts,st:or(text),goal:or(tile),across:or(list(tile)),want:or(v=>Array.isArray(v)&&v.length==2&&v.every(q=>Number.isInteger(q)&&Math.abs(q)<=2*LARGEST*CELL)),cart:or(bool),boat:or(bool),run:or(num),route:or(r=>map(r)&&list(q=>map(q)&&upto(w.isles.length)(q.isle)&&or(amounts)(q.load)&&or(amounts)(q.unload)&&or(v=>v=='take'||v=='give')(q.all))(r.stops)),wait:or(num)})
  all(w.merchant,{at:tile,path:or(list(tile)),cargo:or(amounts),wait:or(num),st:or(text),calls:or(list(upto(w.isles.length))),crates:or(list(q=>map(q)&&upto(w.isles.length)(q.k)&&who(q.c)&&amounts(q.box)))})
  for(const l of w.log||[])all(l,{t:num,m:text})
@@ -224,7 +224,8 @@ export class Host{
     tally:Object.fromEntries(Object.keys(s.co).map(id=>[id,{by:census(s,id).by,isles:islands(s,id).length}]))}),
    co:Object.fromEntries(Object.entries(s.co).map(([id,c])=>[id,c.ai?{...c,...Object.fromEntries(['plan','called','quest','no','lines','looks','lacks'].map(k=>[k,undefined]))}:fog&&id!==own?{...c,guide:undefined}:c])),
    // what stands, is planted or sails out of sight stays unknown too
-   b:Object.fromEntries(Object.entries(s.b).filter(([a,o])=>footprint(+a,o.n,o.rot).some(j=>seen[j]))),roads:known(s.roads),young:known(s.young),
+   // (a building shows with the tile it goes by: a page that knows of one on no island it can name would stumble over it)
+   b:known(s.b),roads:known(s.roads),young:known(s.young),
    ships:s.ships.map(p=>seen[p.at]?{...p,path:p.owner in s.co&&s.co[p.owner].ai?[]:p.path,...abroad(p)}:{...p,hidden:true,at:s.home,path:[],cargo:{},goal:null,st:'Out of sight',...(!fog?{}:{across:undefined,want:undefined,errand:undefined,run:undefined,route:{stops:[],on:false,k:0}})}),
    ...(big=>big?{big,bigFree:s.isles.filter(I=>I.four&&!I.owner).length}:{})(s.isles.find(I=>I.four)?.four),
    merchant:seen[s.merchant.at]?{at:s.merchant.at,cargo:s.merchant.cargo||{},st:s.merchant.st}:null,

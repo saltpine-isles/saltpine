@@ -30,7 +30,7 @@ export function voiceAt(s,i){
 export function changes(old,s,me,place){
  if(!old||old.id!==s.id||s.tick<old.tick||s.tick-old.tick>40)return []
  const l=[],put=(name,i,o={})=>{const p=place(i);if(p&&p.v>.02)l.push([name,{pan:p.pan,...o,v:p.v*(o.v??1)}])}
- if(s.won&&old.won===false)l.push(['fanfare',{v:.9}])
+ if(s.won&&old.won===false||s.bright&&old.bright===false||Object.keys(s.b).some(a=>s.b[a].n=='light'&&s.b[a].lit&&old.b[a]?.n=='light'&&!old.b[a].lit))l.push(['fanfare',{v:.9}])
  for(const a in s.b){const o=s.b[a],q=old.b[a];if(!q||q.n!=o.n&&!['house','stonehouse'].includes(o.n)){if(old.t[a]!='?')put('plop',+a,{size:size(o.n).reduce((x,y)=>x*y)})}
   else if((o.lv||1)>(q.lv||1)||q.n!=o.n)put('better',+a);else if(o.n=='house'&&(o.tier||0)>(q.tier||0))put('rise',+a,{v:.6,gap:.4})}
  for(const a in old.b)if(!s.b[a]&&s.t[a]!='?')put('down',+a)

@@ -10,7 +10,7 @@ export const lodgeOf=(s,i)=>s.isle[i]<0?'logger-pine':treeAt(s,i)=='palm'?'logge
 // hedges and walls join their like: an arm toward every side (bit k: side k) where another stands, or straight across,
 // the way it was turned, for one on its own
 export const joined=(s,i,o)=>{let m=0;if(s&&i>=0){const [x,y]=xy(i);[[1,0],[0,1],[-1,0],[0,-1]].forEach(([u,v],k)=>{const j=at(x+u,y+v);if(j>=0&&s.b[j]?.n==o.n)m|=1<<k})}return m||(o.rot%2?10:5)}
-export const modelOf=(s,i,o=s.b[i])=>buildings[o.n].joins?o.n+'-'+joined(s,i,o):o.n=='fishery'||o.n=='pearler'?'fishery-pier':o.n=='house'?'house-'+(o.tier||0)+(o.lv>1?'-b':''):o.n=='stonehouse'?'house-0-b':o.n=='warehouse'&&o.lv>1?'warehouse-'+o.lv:o.n=='logger'?lodgeOf(s,i):o.n=='beacon'&&o.lit?'beacon-lit':o.n
+export const modelOf=(s,i,o=s.b[i])=>buildings[o.n].joins?o.n+'-'+joined(s,i,o):o.n=='fishery'||o.n=='pearler'?'fishery-pier':o.n=='house'?'house-'+(o.tier||0)+(o.lv>1?'-b':''):o.n=='stonehouse'?'house-0-b':o.n=='warehouse'&&o.lv>1?'warehouse-'+o.lv:o.n=='logger'?lodgeOf(s,i):(o.n=='beacon'||o.n=='light')&&o.lit?o.n+'-lit':o.n
 // its turn at that model's looks: its own, unless it keeps one from before the list grew (rules.mjs, pin)
 export const turnOf=(s,i,o=s.b[i])=>o.kept&&modelOf(s,i,o).replace(/-b$/,'')==o.kept[0]?o.kept[1]:o.v||0
 // which small thing of its own a house has (1 to 13, 0 for none): the same for good, and never its neighbours'
